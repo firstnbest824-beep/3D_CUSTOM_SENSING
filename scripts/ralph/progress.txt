@@ -1734,3 +1734,13 @@ class ImageCapture {
   - 레이트 제한팅 구성
   - 커스텀 에러 핸들러 추가
 ---
+### Diff 요약 (한글):
+- **TASK.md**: 
+  - 태스크 36-38번("MiDaS 深度估计模型集成")이 완료됨.
+  
+- **data/midas_repository.dart**:
+  - 새 파일 추가: MiDaS 深度估计仓库实现.
+  - Dio와 ImagePicker를 사용한 深度估计功能 구현.
+  - JPEG压缩과 서버通信 기능 추가.
+  - 미완성의 return 문存在.
+---

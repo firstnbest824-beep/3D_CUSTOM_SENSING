@@ -1,0 +1,217 @@
+<FILE path="domain/usecase/depth_map_process_usecase.dart">
+import 'package:domain/model/depth_map_model.dart';
+import 'package:domain/repository/depth_map_repository.dart';
+
+class ProcessDepthMapUseCase {
+  final DepthMapRepository _repository;
+
+  ProcessDepthMapUseCase(this._repository);
+
+  Future<DepthMap> processDepthMap(DepthMap depthMap) async {
+    // Implement main processing logic
+    // that uses noiseReduction and edgeEnhancement
+    final reducedNoiseMap = await noiseReduction(depthMap);
+    final enhancedEdgesMap = await edgeEnhancement(reducedNoiseMap);
+    return enhancedEdgesMap;
+  }
+
+  Future<DepthMap> noiseReduction(DepthMap depthMap) async {
+    // Implement noise reduction algorithm
+    // Return processed DepthMap
+    return depthMap;
+  }
+
+  Future<DepthMap> edgeEnhancement(DepthMap depthMap) async {
+    // Implement edge enhancement algorithm
+    // Return processed DepthMap
+    return depthMap;
+  }
+}
+</FILE>
+
+<FILE path="domain/model/depth_map_model.dart">
+class DepthMap {
+  final List<double> depthValues;
+  final int width;
+  final int height;
+
+  DepthMap({required this.depthValues, required this.width, required this.height});
+}
+</FILE>
+
+<FILE path="domain/repository/depth_map_repository.dart">
+import 'package:domain/model/depth_map_model.dart';
+
+abstract class DepthMapRepository {
+  Future<DepthMap> processDepthMap(DepthMap depthMap);
+}
+</FILE>
+
+<FILE path="data/datasource/remote/depth_map_remote_datasource.dart">
+import 'package:dio/dio.dart';
+import 'package:domain/model/depth_map_model.dart';
+
+class DepthMapRemoteDataSource {
+  final Dio _dio;
+
+  DepthMapRemoteDataSource(this._dio);
+
+  Future<DepthMap> processDepthMap(DepthMap depthMap) async {
+    final response = await _dio.post('/process-depth-map', data: {
+      'depthValues': depthMap.depthValues,
+      'width': depthMap.width,
+      'height': depthMap.height,
+    });
+
+    return DepthMap(
+      depthValues: List<double>.from(response.data['depthValues']),
+      width: response.data['width'],
+      height: response.data['height'],
+    );
+  }
+}
+</FILE>
+
+<FILE path="data/repository/depth_map_repository_impl.dart">
+import 'package:data/datasource/remote/depth_map_remote_datasource.dart';
+import 'package:domain/repository/depth_map_repository.dart';
+
+class DepthMapRepositoryImpl implements DepthMapRepository {
+  final DepthMapRemoteDataSource _remoteDataSource;
+
+  DepthMapRepositoryImpl(this._remoteDataSource);
+
+  @override
+  Future<DepthMap> processDepthMap(DepthMap depthMap) async {
+    return await _remoteDataSource.processDepthMap(depthMap);
+  }
+}
+</FILE>
+
+<FILE path="presentation/viewmodel/depth_map_viewmodel.dart">
+import 'package:domain/usecase/depth_map_process_usecase.dart';
+import 'package:presentation/screen/depth_map_screen.dart';
+
+class DepthMapViewModel {
+  final ProcessDepthMapUseCase _useCase;
+
+  DepthMapViewModel(this._useCase);
+
+  Future<DepthMap> processDepthMap(DepthMap depthMap) async {
+    return await _useCase.processDepthMap(depthMap);
+  }
+}
+</FILE>
+
+<FILE path="presentation/screen/depth_map_screen.dart">
+import 'package:flutter/material.dart';
+import 'package:presentation/viewmodel/depth_map_viewmodel.dart';
+
+class DepthMapScreen extends StatefulWidget {
+  @override
+  _DepthMapScreenState createState() => _DepthMapScreenState();
+}
+
+class _DepthMapScreenState extends State<DepthMapScreen> {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Depth Map Processing'),
+      ),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Text('Depth Map Processing Screen'),
+            // Add your depth map visualization widgets here
+          ],
+        ),
+      ),
+    );
+  }
+}
+</FILE>
+
+<FILE path="di.dart">
+import 'package:domain/usecase/depth_map_process_usecase.dart';
+import 'package:domain/repository/depth_map_repository.dart';
+import 'package:data/datasource/remote/depth_map_remote_datasource.dart';
+import 'package:data/repository/depth_map_repository_impl.dart';
+import 'package:presentation/viewmodel/depth_map_viewmodel.dart';
+
+// Add your dependency injection setup here
+</FILE>
+
+<FILE path="server/api/depth_map_api.py">
+import numpy as np
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+router = APIRouter()
+
+class DepthMapRequest(BaseModel):
+    depthValues: List[float]
+    width: int
+    height: int
+
+@router.post("/process-depth-map")
+async def process_depth_map(request: DepthMapRequest):
+    # Implement noise reduction algorithm
+    # Implement edge enhancement algorithm
+    return {
+        "depthValues": request.depthValues,
+        "width": request.width,
+        "height": request.height
+    }
+</FILE>
+
+<FILE path="server/main.py">
+from fastapi import FastAPI
+from server.api.depth_map_api import router
+
+app = FastAPI()
+app.include_router(router)
+</FILE>
+
+<FILE path="test/domain/usecase/process_depth_map_usecase_test.dart">
+import 'package:test/test.dart';
+import 'package:domain/usecase/depth_map_process_usecase.dart';
+import 'package:domain/model/depth_map_model.dart';
+
+void main() {
+  group('ProcessDepthMapUseCase', () {
+    test('processDepthMap', () async {
+      // Implement test case
+    });
+  });
+}
+</FILE>
+
+<FILE path="test/data/repository/depth_map_repository_impl_test.dart">
+import 'package:test/test.dart';
+import 'package:data/repository/depth_map_repository_impl.dart';
+import 'package:domain/model/depth_map_model.dart';
+
+void main() {
+  group('DepthMapRepositoryImpl', () {
+    test('processDepthMap', () async {
+      // Implement test case
+    });
+  });
+}
+</FILE>
+
+<FILE path="test/presentation/viewmodel/depth_map_viewmodel_test.dart">
+import 'package:test/test.dart';
+import 'package:presentation/viewmodel/depth_map_viewmodel.dart';
+import 'package:domain/model/depth_map_model.dart';
+
+void main() {
+  group('DepthMapViewModel', () {
+    test('processDepthMap', () async {
+      // Implement test case
+    });
+  });
+}
+</FILE>
