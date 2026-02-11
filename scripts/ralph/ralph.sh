@@ -391,6 +391,35 @@ $task_desc
         log "INFO" "📦 Git 커밋 중: $commit_msg"
         git add . >/dev/null 2>&1
         git commit -m "$commit_msg" >/dev/null 2>&1 || true
+
+        # ── Phase F: Summarize Diff (Korean) ──
+        log "INFO" "📝 [Reviewer] 변경 사항 요약 중 (한글)..."
+        local diff_content
+        diff_content=$(git diff HEAD~1 2>/dev/null | head -c 2000)
+        
+        local summary_prompt
+        summary_prompt="다음 Git Diff 내용을 분석하여 어떤 파일의 어느 부분이 바뀌었는지 한글로 간결하게 요약해줘.
+사용자가 한눈에 파악할 수 있도록 불렛포인트 형식으로 작성하라.
+
+## Git Diff
+$diff_content"
+
+        local diff_summary
+        diff_summary=$(ask_r1 "$summary_prompt" \
+          "너는 코드 리뷰 전문가다. 변경 사항을 친절하고 명확하게 한글로 요약하라." \
+          0.3)
+        
+        echo -e "\n${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+        echo -e "${BOLD}📋 [Diff 요약]${NC}"
+        echo -e "$diff_summary"
+        echo -e "${CYAN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}\n"
+
+        # Log to progress file
+        {
+          echo "### Diff 요약 (한글):"
+          echo "$diff_summary"
+          echo "---"
+        } >> "$PROGRESS_FILE"
       else
         log "ERROR" "코드 적용 실패"
         return 1

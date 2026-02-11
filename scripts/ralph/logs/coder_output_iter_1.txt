@@ -1,94 +1,70 @@
-<FILE path="android/app/src/main/kotlin/com/anti_grav_ws/3d_scanner/NativeCameraView.kt">
-import android.hardware.camera2.*
+<FILE path="android/app/src/main/kotlin/com/yourcompany/yourapp/NativeCameraView.kt">
+import android.graphics.ImageFormat
+import android.media.Image
 import android.media.ImageReader
 import android.os.Handler
+import android.os.HandlerThread
 import android.util.Size
-import java.util.concurrent.TimeUnit
+import io.flutter.embedding.android.FlutterView
+import io.flutter.plugin.common.MethodChannel
+import java.nio.ByteBuffer
 
-class NativeCameraView(private val context: android.content.Context, private val textureView: android.view.TextureView) {
-    private lateinit var cameraDevice: CameraDevice
-    private lateinit var captureRequestBuilder: CaptureRequest.Builder
+class NativeCameraView(private val flutterView: FlutterView) {
     private lateinit var imageReader: ImageReader
-    private lateinit var cameraId: String
-    private var captureCallback: CaptureCallback? = null
-    private val handler = Handler(mainLooper)
+    private lateinit var handlerThread: HandlerThread
+    private lateinit var handler: Handler
+    private val methodChannel = MethodChannel(flutterView, "camera_channel")
 
-    fun openCamera(width: Int, height: Int) {
-        cameraId = cameraId(width, height)
-        imageReader = ImageReader.newInstance(1920, 1080, ImageFormat.JPEG, 2)
-        imageReader.setOnImageAvailableListener({ reader ->
-            try {
-                val image = reader.acquireLatestImage()
-                val buffer = image.planes[0].buffer
-                val bytes = ByteArray(buffer.remaining)
-                buffer.get(bytes)
-                image.close()
-                // Handle the bytes array here
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }, handler)
+    fun initializeCamera() {
+        handlerThread = HandlerThread("CameraThread")
+        handlerThread.start()
+        handler = Handler(handlerThread.looper)
 
-        val manager = context.getSystemService(CAMERA_SERVICE) as CameraManager
-        val characteristics = manager.getCameraCharacteristics(cameraId)
-        val configs = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-        val fps = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-        if (fps != null && fps.size > 0) {
-            captureRequestBuilder.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps[0])
-        }
-        captureRequestBuilder.set(CaptureRequest.JPEG_QUALITY, 85)
-        
-        manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-            override fun onOpened(camera: CameraDevice) {
-                cameraDevice = camera
-                createCaptureSession()
-            }
-
-            override fun onDisconnected(camera: CameraDevice) {
-                camera.close()
-            }
-
-            override fun onError(camera: CameraDevice, error: Int) {
-                camera.close()
-            }
-        }, handler)
-    }
-
-    private fun createCaptureSession() {
-        cameraDevice.createCaptureSession(listOf(imageReader.surface), object : CameraCaptureSession.StateCallback() {
-            override fun onConfigured(session: CameraCaptureSession) {
+        imageReader = ImageReader.newInstance(
+            1920, 1080,
+            ImageFormat.JPEG, 2
+        ).apply {
+            setOnImageAvailableListener({ image ->
                 try {
-                    session.capture(captureRequestBuilder.build(), captureCallback, handler)
-                } catch (e: CameraAccessException) {
+                    val buffer = image.planes[0].buffer
+                    val bytes = ByteArray(buffer.remaining)
+                    buffer.get(bytes)
+                    methodChannel.invokeMethod("sendImage", bytes)
+                } catch (e: Exception) {
                     e.printStackTrace()
+                } finally {
+                    image.close()
                 }
-            }
-        }, handler)
+            }, handler)
+        }
     }
 
-    private fun cameraId(width: Int, height: Int): String {
-        val manager = context.getSystemService(CAMERA_SERVICE) as CameraManager
-        for (cameraId in manager.cameraIdList) {
-            val characteristics = manager.getCameraCharacteristics(cameraId)
-            val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
-            if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK) {
-                val map = characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
-                val sizes = map?.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_ENTRY_OUTPUT_SIZES)
-                if (sizes != null && sizes.contains(Size(width, height))) {
-                    return cameraId
-                }
-            }
+    fun capture() {
+        try {
+            val captureRequest = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+            captureRequest.set(CaptureRequest.JPEG_QUALITY, 85)
+
+            val readerSurface = imageReader.surface
+            captureRequest.addTarget(readerSurface)
+
+            cameraDevice.createCaptureSession(
+                listOf(readerSurface),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        session.capture(captureRequest.build(), null, handler)
+                    }
+                },
+                null
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
         }
-        return manager.cameraIdList[0]
     }
 
-    fun close() {
-        if (::cameraDevice.isInitialized) {
-            cameraDevice.close()
-        }
-        if (::imageReader.isInitialized) {
-            imageReader.close()
-        }
+    fun onDestroy() {
+        cameraDevice?.close()
+        imageReader?.close()
+        handlerThread?.quitSafely()
     }
 }
 </FILE>

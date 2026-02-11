@@ -103,18 +103,18 @@ graph LR
 
 #### Iteration 0-10: Data Serialization
 - [/] **0-3**: Modify `NativeCameraView.kt` to capture JPEG to memory (ByteArray) instead of file.
-- [/] **4-7**: Create `StreamUploadService.dart` with Dio streaming API.
-- [/] **8-10**: Implement metadata wrapper (timestamp, camera params, GPS if available).
+- [ ] **4-7**: Create `StreamUploadService.dart` with Dio streaming API.
+- [ ] **8-10**: Implement metadata wrapper (timestamp, camera params, GPS if available).
 
 #### Iteration 11-20: Network Optimization
-- [/] **11-13**: Add connection pooling and retry logic.
+- [ ] **11-13**: Add connection pooling and retry logic.
 - [ ] **14-17**: Implement frame queue with overflow handling (drop oldest frames if server lags).
 - [ ] **18-20**: Add bandwidth throttling for mobile networks.
 
 #### Iteration 21-25: Client Testing
-- [/] **21-22**: Mock server for latency testing.
-- [/] **23-24**: Measure throughput (frames/sec) under different network conditions.
-- [/] **25**: **Ralph Review**: Client architecture and bottleneck analysis.
+- [ ] **21-22**: Mock server for latency testing.
+- [ ] **23-24**: Measure throughput (frames/sec) under different network conditions.
+- [ ] **25**: **Ralph Review**: Client architecture and bottleneck analysis.
 
 ---
 
@@ -122,20 +122,20 @@ graph LR
 **Goal**: FastAPI 서버 + GPU 기반 부피 추정 로직 완성
 
 #### Iteration 26-35: Server Setup
-- [/] **26-28**: FastAPI project structure (`/app`, `/models`, `/utils`).
-- [/] **29-31**: Implement `/estimate` POST endpoint (receive JPEG + metadata).
-- [/] **32-35**: CORS, rate limiting (express-rate-limit 패턴), error handling.
+- [ ] **26-28**: FastAPI project structure (`/app`, `/models`, `/utils`).
+- [ ] **29-31**: Implement `/estimate` POST endpoint (receive JPEG + metadata).
+- [ ] **32-35**: CORS, rate limiting (express-rate-limit 패턴), error handling.
 
 #### Iteration 36-45: Volume Estimation Algorithm
-- [/] **36-38**: Integrate MiDaS depth estimation model (RTX 5090).
-- [/] **39-41**: Depth map post-processing (noise reduction, edge enhancement).
-- [/] **42-44**: Depth-to-volume conversion (camera calibration + geometric calculations).
-- [/] **45**: **Ralph Review**: Algorithm precision and GPU optimization.
+- [ ] **36-38**: Integrate MiDaS depth estimation model (RTX 5090).
+- [ ] **39-41**: Depth map post-processing (noise reduction, edge enhancement).
+- [ ] **42-44**: Depth-to-volume conversion (camera calibration + geometric calculations).
+- [ ] **45**: **Ralph Review**: Algorithm precision and GPU optimization.
 
 #### Iteration 46-50: Response Pipeline
-- [/] **46-47**: Blockage probability heuristic (volume threshold-based MVP).
-- [/] **48-49**: JSON response formatting with debug metadata (depth map preview?).
-- [/] **50**: **Ralph Review**: End-to-end latency and scalability assessment.
+- [ ] **46-47**: Blockage probability heuristic (volume threshold-based MVP).
+- [ ] **48-49**: JSON response formatting with debug metadata (depth map preview?).
+- [ ] **50**: **Ralph Review**: End-to-end latency and scalability assessment.
 
 ---
 
@@ -143,12 +143,12 @@ graph LR
 **Goal**: Client-Server 통합 및 성능 최적화
 
 #### Iteration 51-60: Integration Testing
-- [/] **51-53**: Connect Android client to live server.
-- [/] **54-57**: End-to-end latency profiling (camera capture → response).
-- [/] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
+- [ ] **51-53**: Connect Android client to live server.
+- [ ] **54-57**: End-to-end latency profiling (camera capture → response).
+- [ ] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 
 #### Iteration 61-70: GPU Load Balancing
-- [/] **61-63**: Implement model replication on RTX 5080.
+- [ ] **61-63**: Implement model replication on RTX 5080.
 - [ ] **64-66**: Add FastAPI load balancer (round-robin between 5090/5080).
 - [ ] **67-70**: Stress test with concurrent requests (10, 50, 100 clients).
 
