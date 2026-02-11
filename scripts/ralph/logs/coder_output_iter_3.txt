@@ -1,0 +1,154 @@
+<FILE path="domain/models/metadata_model.dart">
+class GPS {
+  final double latitude;
+  final double longitude;
+  final double accuracy;
+
+  GPS({required this.latitude, required this.longitude, required this.accuracy});
+
+  factory GPS.fromJson(Map<String, dynamic> json) {
+    return GPS(
+      latitude: json['latitude'] as double,
+      longitude: json['longitude'] as double,
+      accuracy: json['accuracy'] as double,
+    );
+  }
+}
+
+class CameraParams {
+  final double focalLength;
+  final double sensorSize;
+  final double aperture;
+
+  CameraParams({
+    required this.focalLength,
+    required this.sensorSize,
+    required this.aperture,
+  });
+
+  factory CameraParams.fromJson(Map<String, dynamic> json) {
+    return CameraParams(
+      focalLength: json['focalLength'] as double,
+      sensorSize: json['sensorSize'] as double,
+      aperture: json['aperture'] as double,
+    );
+  }
+}
+
+class Metadata {
+  final DateTime timestamp;
+  final CameraParams cameraParams;
+  final GPS? gps;
+
+  Metadata({
+    required this.timestamp,
+    required this.cameraParams,
+    this.gps,
+  });
+
+  factory Metadata.fromJson(Map<String, dynamic> json) {
+    return Metadata(
+      timestamp: DateTime.parse(json['timestamp'] as String),
+      cameraParams: CameraParams.fromJson(json['cameraParams'] as Map<String, dynamic>),
+      gps: json['gps'] != null ? GPS.fromJson(json['gps'] as Map<String, dynamic>) : null,
+    );
+  }
+}
+</FILE>
+
+<FILE path="domain/interactors/image_capture_use_case.dart">
+class ImageCaptureUseCase {
+  final CameraRepository _repository;
+
+  ImageCaptureUseCase(this._repository);
+
+  Future<void> execute(Metadata metadata) async {
+    await _repository.captureImage(metadata);
+  }
+}
+</FILE>
+
+<FILE path="domain/repositories/camera_repository.dart">
+abstract class CameraRepository {
+  Future<void> captureImage(Metadata metadata);
+}
+</FILE>
+
+<FILE path="data/repositories/camera_repository_impl.dart">
+class CameraRepositoryImpl implements CameraRepository {
+  final CameraDataSource _dataSource;
+
+  CameraRepositoryImpl(this._dataSource);
+
+  @override
+  Future<void> captureImage(Metadata metadata) async {
+    await _dataSource.captureImageWithMetadata(metadata);
+  }
+}
+</FILE>
+
+<FILE path="data/datasources/camera_data_source.dart">
+abstract class CameraDataSource {
+  Future<void> captureImageWithMetadata(Metadata metadata);
+}
+</FILE>
+
+<FILE path="android/app/src/main/kotlin/com/yourcompany/yourapp/NativeCameraView.kt">
+class NativeCameraView {
+  fun captureImageWithMetadata(): Pair<Bitmap, Metadata> {
+    val metadata = Metadata(
+      timestamp = Date().time,
+      cameraParams = CameraParams(
+        focalLength = 1.0,
+        sensorSize = 1.0,
+        aperture = 1.0,
+      ),
+      gps = null,
+    )
+    return Pair(createBitmap(), metadata)
+  }
+
+  private fun createBitmap(): Bitmap {
+    // Implement bitmap creation
+  }
+}
+</FILE>
+
+<FILE path="test/features/scan/domain/interactors/image_capture_use_case_test.dart">
+void main() {
+  test('test image capture with metadata', () async {
+    final repository = MockCameraRepository();
+    final useCase = ImageCaptureUseCase(repository);
+    
+    final metadata = Metadata(
+      timestamp: DateTime.now(),
+      cameraParams: CameraParams(
+        focalLength: 1.0,
+        sensorSize: 1.0,
+        aperture: 1.0,
+      ),
+      gps: null,
+    );
+
+    await useCase.execute(metadata);
+    
+    verify(repository.captureImage(metadata));
+  });
+}
+</FILE>
+
+<FILE path="server/api/endpoints/scan_endpoint.py">
+from fastapi import APIRouter, File, UploadFile
+from fastapi import Depends
+from datetime import datetime
+
+router = APIRouter()
+
+@router.post("/upload")
+async def upload_image(
+    image: UploadFile = File(...),
+    metadata: Metadata = Depends(),
+):
+    # Process image and metadata
+    return {"message": "Image and metadata received successfully"}
+</FILE>
