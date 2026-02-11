@@ -1,0 +1,222 @@
+<FILE path="domain/frame_queue.dart">
+import 'package:meta/meta.dart';
+
+class FrameQueue {
+  final List<Frame> _queue = [];
+  final int _maxSize;
+
+  FrameQueue(this._maxSize) {
+    if (_maxSize <= 0) {
+      throw ArgumentError('Max size must be greater than zero');
+    }
+  }
+
+  bool get isEmpty => _queue.isEmpty;
+  bool get isFull => _queue.length >= _maxSize;
+
+  void addFrame(Frame frame) {
+    if (isFull) {
+      _queue.removeAt(0);
+    }
+    _queue.add(frame);
+  }
+
+  Frame? getFrame() {
+    if (isEmpty) return null;
+    final frame = _queue.first;
+    _queue.removeAt(0);
+    return frame;
+  }
+
+  void clear() {
+    _queue.clear();
+  }
+
+  @override
+  String toString() => '_FrameQueue($_queue)';
+}
+</FILE>
+
+<FILE path="domain/frame_processor.dart">
+import 'package:dio/dio.dart';
+import 'package:your_app/network_service.dart';
+
+class FrameProcessor {
+  final NetworkService _networkService;
+  final FrameQueue _frameQueue;
+
+  FrameProcessor(this._networkService, this._frameQueue);
+
+  Future<void> processFrames() async {
+    while (true) {
+      final frame = _frameQueue.getFrame();
+      if (frame == null) continue;
+
+      try {
+        final response = await _networkService.sendFrame(frame);
+        // Handle server response
+      } on DioError catch (e) {
+        // Handle network error
+        if (e.type != DioErrorType.cancel) {
+          // Retry logic if needed
+        }
+      }
+    }
+  }
+}
+</FILE>
+
+<FILE path="data/network_service.dart">
+import 'package:dio/dio.dart';
+import 'package:your_app/config.dart';
+
+class NetworkService {
+  final Dio _dio;
+
+  NetworkService(this._dio) {
+    _dio.options.baseUrl = Config.serverUrl;
+    _dio.options.headers = {
+      'Content-Type': 'multipart/form-data',
+    };
+    _dio.options.receiveTimeout = Config.serverTimeout;
+  }
+
+  Future<Response> sendFrame(Frame frame) async {
+    final formData = FormData.fromMap({
+      'frame': MultipartFile.fromBytes(
+        frame.data,
+        filename: 'frame.jpg',
+        contentType: MediaType.parse('image/jpeg'),
+      ),
+    });
+
+    return await _dio.post('/process', data: formData);
+  }
+}
+</FILE>
+
+<FILE path="data/camera_service.dart">
+import 'package:your_app/frame_queue.dart';
+
+class CameraService {
+  final FrameQueue _frameQueue;
+
+  CameraService(this._frameQueue);
+
+  void startCapturing() {
+    // Assume camera is initialized
+    camera.startCapture().listen((frame) {
+      _frameQueue.addFrame(frame);
+    });
+  }
+}
+</FILE>
+
+<FILE path="presentation/scanner_viewmodel.dart">
+import 'package:your_app/frame_queue.dart';
+import 'package:your_app/frame_processor.dart';
+
+class ScannerViewModel with ChangeNotifier {
+  final FrameQueue _frameQueue;
+  final FrameProcessor _frameProcessor;
+  bool _isProcessing = false;
+
+  ScannerViewModel(this._frameQueue, this._frameProcessor) {
+    _frameQueue.addListener(() {
+      if (!_isProcessing && _frameQueue.isNotEmpty) {
+        _startProcessing();
+      }
+    });
+  }
+
+  void _startProcessing() async {
+    _isProcessing = true;
+    notifyListeners();
+    try {
+      await _frameProcessor.processFrames();
+    } catch (e) {
+      // Handle error
+    } finally {
+      _isProcessing = false;
+      notifyListeners();
+    }
+  }
+}
+</FILE>
+
+<FILE path="android/app/src/main/kotlin/NativeCameraView.kt">
+import android.hardware.camera2.*
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Size
+import android.view.Surface
+import io.flutter.embedding.android.FlutterView
+import io.flutter.plugin.common.MessageCodec
+import io.flutter.plugin.common.MethodChannel
+import java.util.concurrent.TimeUnit
+
+class NativeCameraView(private val flutterView: FlutterView) {
+  private lateinit var cameraDevice: CameraDevice
+  private lateinit var imageReader: ImageReader
+  private lateinit var captureSession: CameraCaptureSession
+  private val handlerThread = HandlerThread("CameraThread")
+  private val handler = Handler(handlerThread.looper)
+
+  fun initialize() {
+    handlerThread.start()
+    setupCamera()
+  }
+
+  private fun setupCamera() {
+    val manager = flutterView.context.getSystemService(CAMERA_SERVICE) as CameraManager
+    val cameraId = manager.cameraIdList[0]
+    val characteristics = manager.getCameraCharacteristics(cameraId)
+    val sensorSize = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) as Size
+
+    imageReader = ImageReader.newInstance(
+      sensorSize.width, sensorSize.height,
+      PixelFormat.YUV_420_888, 2, null
+    )
+
+    imageReader.setOnImageAvailableListener({ reader ->
+      handler.post {
+        val image = reader.acquireLatestImage()
+        // Convert image to frame and send to Dart
+        image.close()
+      }
+    }, handler)
+
+    manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+      override fun onOpened(camera: CameraDevice) {
+        cameraDevice = camera
+        createCaptureSession()
+      }
+    }, handler)
+  }
+
+  private fun createCaptureSession() {
+    val surfaces = mutableListOf<Surface>()
+    surfaces.add(imageReader.surface)
+
+    val builder = cameraDevice.createCaptureRequestBuilder(CameraDevice.TEMPLATE_PREVIEW)
+    builder.addTarget(imageReader.surface)
+
+    val request = builder.build()
+    cameraDevice.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
+      override fun onConfigured(session: CameraCaptureSession) {
+        captureSession = session
+        session.setRepeatingRequest(request, null, handler)
+      }
+    }, handler)
+  }
+}
+</FILE>
+
+<FILE path="config/config.dart">
+class Config {
+  static const int maxQueueSize = 10;
+  static const int jpegQuality = 80;
+  static const int serverTimeout = 500;
+}
+</FILE>

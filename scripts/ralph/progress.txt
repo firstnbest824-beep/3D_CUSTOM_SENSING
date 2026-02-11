@@ -1585,3 +1585,20 @@ class ImageCapture {
   - 캡처 완료 시 타임스탬프, 카메라 파라미터, GPS 위치를 수집합니다.
   - 수집된 메타데이터를 Flutter로 전송하는 기능을 추가했습니다.
 ---
+### Diff 요약 (한글):
+- **TASK.md**  
+  - 태스크 11-13번 항목이 완료됨: "Add connection pooling and retry logic."
+
+- **data/data_sources/remote/network_service.dart**  
+  - 신규 파일 생성  
+  - Dio 라이브러리를 사용한 네트워크 서비스 클래스 구현  
+  - 연결 타임아웃 및 리시브 타임아웃 설정  
+  - 커스텀 RetryInterceptor 추가  
+  - 스트림 업로드 기능 구현
+
+- **data/data_sources/remote/retry_interceptor.dart**  
+  - 신규 파일 생성  
+  - Dio Interceptor를 상속받은 RetryInterceptor 클래스 구현  
+  - 최대 3번의 재시도 로직 구현  
+  - 오류 발생 시 재시도 처리
+---
