@@ -122,7 +122,7 @@ graph LR
 **Goal**: FastAPI 서버 + GPU 기반 부피 추정 로직 완성
 
 #### Iteration 26-35: Server Setup
-- [ ] **26-28**: FastAPI project structure (`/app`, `/models`, `/utils`).
+- [/] **26-28**: FastAPI project structure (`/app`, `/models`, `/utils`).
 - [ ] **29-31**: Implement `/estimate` POST endpoint (receive JPEG + metadata).
 - [ ] **32-35**: CORS, rate limiting (express-rate-limit 패턴), error handling.
 

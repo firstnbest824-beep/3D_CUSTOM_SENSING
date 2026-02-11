@@ -1,0 +1,76 @@
+<FILE path="app/routes/health.py">
+from fastapi import APIRouter
+
+router = APIRouter()
+
+@router.get("/health")
+async def health_check():
+    return {"status": "ok", "message": "Server is healthy"}
+</FILE>
+
+<FILE path="models/scanner_data.py">
+from pydantic import BaseModel
+import json
+
+class ScannerData(BaseModel):
+    id: str
+    name: str
+    data: dict
+
+    class Config:
+        json_schema = "scanner_data_schema"
+
+    def to_dict(self):
+        return json.loads(self.json())
+
+    @classmethod
+    def from_json(cls, json_str):
+        return cls.parse_raw(json_str)
+</FILE>
+
+<FILE path="utils/image_processor.py">
+from PIL import Image
+import io
+
+def compress_image(image_data: bytes, quality: int = 85) -> bytes:
+    image = Image.open(io.BytesIO(image_data))
+    resized_image = image.resize((800, 600))  # Resize to standard dimensions
+    buffer = io.BytesIO()
+    resized_image.save(buffer, format="JPEG", quality=quality)
+    return buffer.getvalue()
+</FILE>
+
+<FILE path="app/services/scanner_service.py">
+from models.scanner_data import ScannerData
+from utils.image_processor import compress_image
+
+class ScannerService:
+    async def process_scan(self, image_data: bytes) -> dict:
+        compressed_image = compress_image(image_data)
+        return {
+            "id": "scan_001",
+            "name": "processed_image",
+            "data": compressed_image.decode('latin-1')  # Convert bytes to string for JSON serialization
+        }
+</FILE>
+
+<FILE path="app/routes/scanner.py">
+from fastapi import APIRouter, UploadFile, File
+from app.services.scanner_service import ScannerService
+import dio
+
+router = APIRouter()
+scanner_service = ScannerService()
+
+@router.post("/scan")
+async def scan(file: UploadFile = File(...)):
+    image_data = await file.read()
+    result = await scanner_service.process_scan(image_data)
+    
+    # Using Dio for streaming response
+    return dio.create_response(
+        data=result,
+        status_code=200,
+        headers={"Content-Type": "application/json"}
+    )
+</FILE>
