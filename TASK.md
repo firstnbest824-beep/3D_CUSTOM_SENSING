@@ -103,7 +103,7 @@ graph LR
 
 #### Iteration 0-10: Data Serialization
 - [/] **0-3**: Modify `NativeCameraView.kt` to capture JPEG to memory (ByteArray) instead of file.
-- [ ] **4-7**: Create `StreamUploadService.dart` with Dio streaming API.
+- [/] **4-7**: Create `StreamUploadService.dart` with Dio streaming API.
 - [ ] **8-10**: Implement metadata wrapper (timestamp, camera params, GPS if available).
 
 #### Iteration 11-20: Network Optimization
