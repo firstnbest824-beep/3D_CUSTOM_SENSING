@@ -1,0 +1,113 @@
+<FILE path="domain/entities/frame_throughput_entity.dart">
+class FrameThroughputEntity {
+  final double framesPerSecond;
+  final String networkCondition;
+  final DateTime timestamp;
+
+  FrameThroughputEntity({
+    required this.framesPerSecond,
+    required this.networkCondition,
+    required this.timestamp,
+  });
+}
+</FILE>
+
+<FILE path="domain/usecases/measure_throughput_usecase.dart">
+class MeasureThroughputUseCase {
+  final ThroughputRepository _repository;
+
+  MeasureThroughputUseCase(this._repository);
+
+  Stream<double> measureThroughput(String networkCondition) async* {
+    // Implement logic to measure frames/sec
+    // and yield the result
+  }
+}
+</FILE>
+
+<FILE path="domain/repositories/throughput_repository.dart">
+abstract class ThroughputRepository {
+  Future<void> saveThroughput(FrameThroughputEntity entity);
+  Future<List<FrameThroughputEntity>> getThroughputData();
+}
+
+class ThroughputRepositoryImpl implements ThroughputRepository {
+  final ThroughputRemoteDataSource _remoteDataSource;
+  final ThroughputLocalDataSource _localDataSource;
+
+  ThroughputRepositoryImpl(this._remoteDataSource, this._localDataSource);
+
+  @override
+  Future<void> saveThroughput(FrameThroughputEntity entity) async {
+    // Implement logic to save throughput data
+  }
+
+  @override
+  Future<List<FrameThroughputEntity>> getThroughputData() async {
+    // Implement logic to get throughput data
+  }
+}
+</FILE>
+
+<FILE path="data/datasources/remote/throughput_remote_datasource.dart">
+class ThroughputRemoteDataSource {
+  final Dio _dio;
+
+  ThroughputRemoteDataSource(this._dio);
+
+  Future<void> sendThroughputData(FrameThroughputEntity entity) async {
+    // Implement Dio post request
+  }
+}
+</FILE>
+
+<FILE path="data/datasources/local/throughput_local_datasource.dart">
+class ThroughputLocalDataSource {
+  Future<void> cacheThroughputData(FrameThroughputEntity entity) async {
+    // Implement logic to cache throughput data locally
+  }
+}
+</FILE>
+
+<FILE path="presentation/providers/throughput_provider.dart">
+class ThroughputProvider with ChangeNotifier {
+  double? _framesPerSecond;
+  String? _networkCondition;
+
+  double? get framesPerSecond => _framesPerSecond;
+  String? get networkCondition => _networkCondition;
+
+  final MeasureThroughputUseCase _useCase;
+
+  ThroughputProvider(this._useCase);
+
+  Future<void> startMeasurement(String networkCondition) async {
+    // Implement measurement start logic
+  }
+
+  Future<void> stopMeasurement() async {
+    // Implement measurement stop logic
+  }
+}
+</FILE>
+
+<FILE path="lib/native_camera_view.dart">
+class NativeCameraView extends StatefulWidget {
+  // Implement frame capture logic
+  // Convert frames to JPEG and measure throughput
+}
+</FILE>
+
+<FILE path="lib/main.dart">
+void main() {
+  // Initialize necessary services and providers
+  final dio = Dio();
+  final remoteDataSource = ThroughputRemoteDataSource(dio);
+  final localDataSource = ThroughputLocalDataSource();
+  final repository = ThroughputRepositoryImpl(remoteDataSource, localDataSource);
+  final useCase = MeasureThroughputUseCase(repository);
+  final provider = ThroughputProvider(useCase);
+
+  // Add provider to the app
+}
+</FILE>

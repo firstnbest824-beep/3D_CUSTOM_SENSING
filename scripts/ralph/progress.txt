@@ -1626,3 +1626,24 @@ class ImageCapture {
     - 업로드 결과 및 예외 처리 클래스 정의
     - 진행률 업데이트 기능 포함
 ---
+### Diff 요약 (한글):
+- **TASK.md**
+  - 태스크 목록에서 **21-22: 모의 서버를 위한 지연 테스트** 항목이 완료됨
+
+- **mock_server/config.py**
+  - 새로운 파일 생성
+  - `Settings` 클래스 생성
+  - 서버 설정값 관리 (호스트, 포트, 디버그 모드)
+
+- **mock_server/main.py**
+  - 새로운 파일 생성
+  - FastAPI를 사용한 모의 서버 구현
+  - 3개의 엔드포인트 생성
+    - `/health`: 서버 상태 확인
+    - `/latency`: 지연 시간 추가
+    - `/upload`: 파일 업로드 시뮬레이션
+
+- **mock_server/requirements.txt**
+  - 새로운 파일 생성
+  - 현재 내용 없음
+---
