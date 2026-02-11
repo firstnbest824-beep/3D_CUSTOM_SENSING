@@ -109,7 +109,7 @@ graph LR
 #### Iteration 11-20: Network Optimization
 - [/] **11-13**: Add connection pooling and retry logic.
 - [/] **14-17**: Implement frame queue with overflow handling (drop oldest frames if server lags).
-- [ ] **18-20**: Add bandwidth throttling for mobile networks.
+- [/] **18-20**: Add bandwidth throttling for mobile networks.
 
 #### Iteration 21-25: Client Testing
 - [ ] **21-22**: Mock server for latency testing.
