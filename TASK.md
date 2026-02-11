@@ -114,7 +114,7 @@ graph LR
 #### Iteration 21-25: Client Testing
 - [/] **21-22**: Mock server for latency testing.
 - [/] **23-24**: Measure throughput (frames/sec) under different network conditions.
-- [ ] **25**: **Ralph Review**: Client architecture and bottleneck analysis.
+- [/] **25**: **Ralph Review**: Client architecture and bottleneck analysis.
 
 ---
 

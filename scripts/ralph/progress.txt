@@ -1647,3 +1647,22 @@ class ImageCapture {
   - 새로운 파일 생성
   - 현재 내용 없음
 ---
+### Diff 요약 (한글):
+- **TASK.md**: 
+  - 작업 목록에서 **23-24일**에 대한 작업 상태가 완료됨으로 표시됨.
+
+- **data/datasources/local/throughput_local_datasource.dart**:
+  - 새로운 파일 생성
+  - `ThroughputLocalDataSource` 클래스 추가
+  - `cacheThroughputData` 메서드 구현 (로컬에서 처리율 데이터 캐싱 로직)
+
+- **data/datasources/remote/throughput_remote_datasource.dart**:
+  - 새로운 파일 생성
+  - `ThroughputRemoteDataSource` 클래스 추가
+  - `sendThroughputData` 메서드 구현 (Dio를 사용한 처리율 데이터 전송 로직)
+
+- **domain/entities/frame_throughput_entity.dart**:
+  - 새로운 파일 생성
+  - `FrameThroughputEntity` 클래스 추가
+  - 프레임당 처리율, 네트워크 조건, 타임스탬프를 포함한 엔티티 정의
+---
