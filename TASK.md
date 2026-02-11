@@ -124,7 +124,7 @@ graph LR
 #### Iteration 26-35: Server Setup
 - [/] **26-28**: FastAPI project structure (`/app`, `/models`, `/utils`).
 - [/] **29-31**: Implement `/estimate` POST endpoint (receive JPEG + metadata).
-- [ ] **32-35**: CORS, rate limiting (express-rate-limit 패턴), error handling.
+- [/] **32-35**: CORS, rate limiting (express-rate-limit 패턴), error handling.
 
 #### Iteration 36-45: Volume Estimation Algorithm
 - [ ] **36-38**: Integrate MiDaS depth estimation model (RTX 5090).

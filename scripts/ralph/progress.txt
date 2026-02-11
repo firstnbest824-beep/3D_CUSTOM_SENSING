@@ -1714,3 +1714,8 @@ class ImageCapture {
   - 新建文件，实现了 ScannerService 类
   - 添加了 process_scan 方法，处理扫描数据
 ---
+### Diff 요약 (한글):
+- **TASK.md**: `/estimate` POST 엔드포인트 구현タスク가 완료됨.
+- **dio_client.dart**: Dio 클라이언트 클래스 추가.
+- **estimate_request.dart**: EstimateRequest 데이터 모델 추가.
+---
