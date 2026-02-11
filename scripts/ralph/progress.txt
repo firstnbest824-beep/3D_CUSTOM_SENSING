@@ -1614,3 +1614,15 @@ class ImageCapture {
     - 카메라 설정 및 초기화 기능 구현  
     - YUV 픽셀 포맷으로 이미지 리더 생성
 ---
+### Diff 요약 (한글):
+- **TASK.md 파일 수정**: 
+  - 반복주 18-20번 항목이 완료됨 ("Add bandwidth throttling for mobile networks.")
+
+- **신규 파일 추가: data/network/throttle_network_service.dart**
+  - 네트워크 밴드위드 제한 기능을 위한 서비스 클래스 구현
+  - 주요 기능:
+    - 파일 업로드 시 스트림 변환을 통해 지연 효과 적용
+    - Dio 라이브러리 사용
+    - 업로드 결과 및 예외 처리 클래스 정의
+    - 진행률 업데이트 기능 포함
+---

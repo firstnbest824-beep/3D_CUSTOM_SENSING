@@ -1,0 +1,72 @@
+<FILE path="mock_server/main.py">
+from fastapi import FastAPI
+from fastapi.background import BackgroundTask
+from fastapi import Form
+import time
+from typing import Optional
+from .config import Settings
+
+app = FastAPI()
+
+settings = Settings()
+
+@app.post("/health")
+async def health_check():
+    return {"status": "ok"}
+
+@app.post("/latency")
+async def add_latency(delay: int = Form(...), background_task: BackgroundTask = BackgroundTask()):
+    background_task.add_task(lambda: time.sleep(delay))
+    return {"message": "Latency added successfully"}
+
+@app.post("/upload")
+async def upload_file(
+    file: bytes = Form(...), 
+    delay: Optional[int] = None,
+    background_task: BackgroundTask = BackgroundTask()
+):
+    if delay is not None:
+        background_task.add_task(lambda: time.sleep(delay))
+    # Simulate upload processing time
+    time.sleep(1)
+    return {"message": "File uploaded successfully"}
+</FILE>
+
+<FILE path="mock_server/config.py">
+class Settings:
+    def __init__(self):
+        self.host = "0.0.0.0"
+        self.port = 8000
+        self.debug = True
+</FILE>
+
+<FILE path="mock_server/requirements.txt">
+fastapi>=0.68.0,<0.69.0
+uvicorn>=0.15.0,<0.16.0
+python-multipart>=0.0.5,<0.1.0
+</FILE>
+
+<FILE path="mock_server/run_server.sh">
+#!/bin/bash
+cd /home/kimhyunwoo/wallpaper/anti_grav_ws/3d_scanner_app/mock_server
+python -m uvicorn main:app --host 0.0.0.0 --port 8000
+</FILE>
+
+<FILE path="mock_server/tests/test_latency.py">
+import pytest
+import httpx
+
+@pytest.mark.asyncio
+async def test_latency_endpoint():
+    async with httpx.AsyncClient() as client:
+        response = await client.post("http://localhost:8000/latency", data={"delay": 1})
+        assert response.status_code == 200
+        assert response.json() == {"message": "Latency added successfully"}
+
+@pytest.mark.asyncio
+async def test_upload_endpoint():
+    async with httpx.AsyncClient() as client:
+        response = await client.post("http://localhost:8000/upload", data={"file": b"test_file", "delay": 0.5})
+        assert response.status_code == 200
+        assert response.json() == {"message": "File uploaded successfully"}
+</FILE>
