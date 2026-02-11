@@ -1,145 +1,242 @@
-<FILE path="domain/models/metadata_model.dart">
-class GPS {
-  final double latitude;
-  final double longitude;
-  final double accuracy;
-
-  GPS({required this.latitude, required this.longitude, required this.accuracy});
-
-  factory GPS.fromJson(Map<String, dynamic> json) {
-    return GPS(
-      latitude: json['latitude'] as double,
-      longitude: json['longitude'] as double,
-      accuracy: json['accuracy'] as double,
-    );
-  }
-}
-
-class CameraParams {
-  final double focalLength;
-  final double sensorSize;
-  final double aperture;
-
-  CameraParams({
-    required this.focalLength,
-    required this.sensorSize,
-    required this.aperture,
-  });
-
-  factory CameraParams.fromJson(Map<String, dynamic> json) {
-    return CameraParams(
-      focalLength: json['focalLength'] as double,
-      sensorSize: json['sensorSize'] as double,
-      aperture: json['aperture'] as double,
-    );
-  }
-}
-
-class Metadata {
+<FILE path="domain/models/metadata/capture_metadata.dart">
+class CaptureMetadata {
   final DateTime timestamp;
-  final CameraParams cameraParams;
-  final GPS? gps;
+  final Map<String, dynamic> cameraParams;
+  final Map<String, dynamic>? gps;
 
-  Metadata({
+  CaptureMetadata({
     required this.timestamp,
     required this.cameraParams,
     this.gps,
   });
 
-  factory Metadata.fromJson(Map<String, dynamic> json) {
-    return Metadata(
-      timestamp: DateTime.parse(json['timestamp'] as String),
-      cameraParams: CameraParams.fromJson(json['cameraParams'] as Map<String, dynamic>),
-      gps: json['gps'] != null ? GPS.fromJson(json['gps'] as Map<String, dynamic>) : null,
+  factory CaptureMetadata.fromJson(Map<String, dynamic> json) {
+    return CaptureMetadata(
+      timestamp: DateTime.parse(json['timestamp']),
+      cameraParams: json['cameraParams'] as Map<String, dynamic>,
+      gps: json['gps'] != null ? json['gps'] as Map<String, dynamic> : null,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'timestamp': timestamp.toIso8601String(),
+      'cameraParams': cameraParams,
+      'gps': gps,
+    };
+  }
+}
+</FILE>
+
+<FILE path="data/services/metadata_service.dart">
+import 'package:geolocator/geolocator.dart';
+import 'package:your_app/domain/models/metadata/capture_metadata.dart';
+
+class MetadataService {
+  Future<CaptureMetadata> captureMetadata() async {
+    try {
+      final timestamp = DateTime.now();
+      final cameraParams = await _getCameraParams();
+      final gps = await _getGPS();
+
+      return CaptureMetadata(
+        timestamp: timestamp,
+        cameraParams: cameraParams,
+        gps: gps,
+      );
+    } catch (e) {
+      throw Exception('Failed to capture metadata: $e');
+    }
+  }
+
+  Future<Map<String, dynamic>> _getCameraParams() async {
+    // Implement camera parameters retrieval using Camera2 API
+    // This is a placeholder - actual implementation depends on camera2 package
+    return {
+      'exposure': 100,
+      'iso': 100,
+      'focalLength': 1.0,
+    };
+  }
+
+  Future<Map<String, dynamic>?> _getGPS() async {
+    final position = await Geolocator.getCurrentPosition(
+      desiredAccuracy: Accuracy.high,
+    );
+    if (position != null) {
+      return {
+        'latitude': position.latitude,
+        'longitude': position.longitude,
+        'altitude': position.altitude,
+        'speed': position.speed,
+        'heading': position.heading,
+      };
+    }
+    return null;
+  }
+}
+</FILE>
+
+<FILE path="android/src/main/kotlin/com/yourcompany/yourapp/camera/NativeCameraView.kt">
+import android.hardware.camera2.CaptureResult
+import android.location.Location
+import android.os.SystemClock
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class NativeCameraView {
+    private lateinit var channel: MethodChannel
+
+    fun initialize(flutterEngine: FlutterEngine) {
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "metadata_channel")
+    }
+
+    fun onCaptureCompleted(result: CaptureResult) {
+        val timestamp = SystemClock.elapsedRealtime()
+        val cameraParams = getCameraParams(result)
+        val gps = getLocation()
+
+        val metadata = mapOf(
+            "timestamp" to timestamp,
+            "cameraParams" to cameraParams,
+            "gps" to gps
+        )
+
+        channel.invokeMethod("sendMetadata", metadata)
+    }
+
+    private fun getCameraParams(result: CaptureResult): Map<String, Any> {
+        return mapOf(
+            "exposure" to result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
+            "iso" to result.get(CaptureResult.SENSOR_SENSITIVITY),
+            "focalLength" to result.get(CaptureResult.LENS_FOCAL_LENGTH)
+        )
+    }
+
+    private fun getLocation(): Map<String, Any>? {
+        // Implement GPS location retrieval
+        // This is a placeholder - actual implementation depends on location services
+        return null
+    }
+}
+</FILE>
+
+<FILE path="lib/utils/platform_channels.dart">
+import 'package:flutter/services.dart';
+import 'package:your_app/domain/models/metadata/capture_metadata.dart';
+
+class MetadataPlatformChannel {
+  static const _channel = MethodChannel('metadata_channel');
+
+  static Future<CaptureMetadata> receiveMetadata() async {
+    final metadataMap = await _channel.invokeMethod('sendMetadata');
+    return CaptureMetadata.fromJson(metadataMap);
+  }
+}
+</FILE>
+
+<FILE path="data/repositories/camera_repository.dart">
+import 'package:your_app/data/services/metadata_service.dart';
+import 'package:your_app/domain/models/camera_image.dart';
+import 'package:your_app/domain/models/metadata/capture_metadata.dart';
+
+class CameraRepository {
+  final MetadataService _metadataService;
+
+  CameraRepository(this._metadataService);
+
+  Future<CameraImageWithMetadata> captureWithMetadata() async {
+    try {
+      final metadata = await _metadataService.captureMetadata();
+      final image = await _captureImage();
+      
+      return CameraImageWithMetadata(
+        image: image,
+        metadata: metadata,
+      );
+    } catch (e) {
+      throw Exception('Failed to capture image with metadata: $e');
+    }
+  }
+
+  Future<CameraImage> _captureImage() async {
+    // Implement actual image capture logic
+    // This is a placeholder
+    return CameraImage(
+      imageBytes: Uint8List(0),
+      format: ImageFormat.unknown,
     );
   }
 }
 </FILE>
 
-<FILE path="domain/interactors/image_capture_use_case.dart">
-class ImageCaptureUseCase {
+<FILE path="presentation/viewmodels/camera_viewmodel.dart">
+import 'package:your_app/data/repositories/camera_repository.dart';
+import 'package:your_app/domain/models/camera_image.dart';
+import 'package:your_app/domain/models/metadata/capture_metadata.dart';
+
+class CameraViewModel with ChangeNotifier {
   final CameraRepository _repository;
 
-  ImageCaptureUseCase(this._repository);
+  CameraViewModel(this._repository) {
+    _repository.captureWithMetadata().then((result) {
+      _processResult(result);
+    }).catchError((error) {
+      _handleError(error);
+    });
+  }
 
-  Future<void> execute(Metadata metadata) async {
-    await _repository.captureImage(metadata);
+  void _processResult(CameraImageWithMetadata result) {
+    // Process the result and notify listeners
+  }
+
+  void _handleError(dynamic error) {
+    // Handle errors and notify listeners
   }
 }
 </FILE>
 
-<FILE path="domain/repositories/camera_repository.dart">
-abstract class CameraRepository {
-  Future<void> captureImage(Metadata metadata);
-}
-</FILE>
+<FILE path="data/services/api_service.dart">
+import 'package:dio/dio.dart';
+import 'package:your_app/domain/models/camera_image.dart';
+import 'package:your_app/domain/models/metadata/capture_metadata.dart';
 
-<FILE path="data/repositories/camera_repository_impl.dart">
-class CameraRepositoryImpl implements CameraRepository {
-  final CameraDataSource _dataSource;
+class ApiService {
+  final Dio _dio;
 
-  CameraRepositoryImpl(this._dataSource);
+  ApiService(this._dio);
 
-  @override
-  Future<void> captureImage(Metadata metadata) async {
-    await _dataSource.captureImageWithMetadata(metadata);
-  }
-}
-</FILE>
-
-<FILE path="data/datasources/camera_data_source.dart">
-abstract class CameraDataSource {
-  Future<void> captureImageWithMetadata(Metadata metadata);
-}
-</FILE>
-
-<FILE path="android/app/src/main/kotlin/com/yourcompany/yourapp/NativeCameraView.kt">
-class NativeCameraView {
-  fun captureImageWithMetadata(): Pair<Bitmap, Metadata> {
-    val metadata = Metadata(
-      timestamp = Date().time,
-      cameraParams = CameraParams(
-        focalLength = 1.0,
-        sensorSize = 1.0,
-        aperture = 1.0,
+  Future<void> uploadImageWithMetadata({
+    required CameraImage image,
+    required CaptureMetadata metadata,
+  }) async {
+    final formData = FormData.fromMap({
+      'image': MultipartFile.fromBytes(
+        image.imageBytes,
+        filename: 'image.jpg',
+        contentType: MediaType.parse('image/jpeg'),
       ),
-      gps = null,
-    )
-    return Pair(createBitmap(), metadata)
-  }
+      'metadata': jsonEncode(metadata.toJson()),
+    });
 
-  private fun createBitmap(): Bitmap {
-    // Implement bitmap creation
-  }
-}
-</FILE>
-
-<FILE path="test/features/scan/domain/interactors/image_capture_use_case_test.dart">
-void main() {
-  test('test image capture with metadata', () async {
-    final repository = MockCameraRepository();
-    final useCase = ImageCaptureUseCase(repository);
-    
-    final metadata = Metadata(
-      timestamp: DateTime.now(),
-      cameraParams: CameraParams(
-        focalLength: 1.0,
-        sensorSize: 1.0,
-        aperture: 1.0,
+    await _dio.post(
+      '/upload',
+      data: formData,
+      options: Options(
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
       ),
-      gps: null,
     );
-
-    await useCase.execute(metadata);
-    
-    verify(repository.captureImage(metadata));
-  });
+  }
 }
 </FILE>
 
-<FILE path="server/api/endpoints/scan_endpoint.py">
+<FILE path="server/api/endpoints/upload_endpoint.py">
 from fastapi import APIRouter, File, UploadFile
-from fastapi import Depends
+from fastapi import HTTPException
+from typing import Optional
+import json
 from datetime import datetime
 
 router = APIRouter()
@@ -147,8 +244,22 @@ router = APIRouter()
 @router.post("/upload")
 async def upload_image(
     image: UploadFile = File(...),
-    metadata: Metadata = Depends(),
+    metadata: str = Form(...)
 ):
-    # Process image and metadata
-    return {"message": "Image and metadata received successfully"}
+    try:
+        # Process image
+        image_file = await image.file()
+        
+        # Process metadata
+        metadata_dict = json.loads(metadata)
+        
+        # Save metadata
+        timestamp = datetime.fromisoformat(metadata_dict['timestamp'])
+        camera_params = metadata_dict.get('cameraParams', {})
+        gps = metadata_dict.get('gps', None)
+        
+        # Save to database or process as needed
+        return {"message": "Image and metadata uploaded successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 </FILE>
