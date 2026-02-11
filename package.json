@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@anthropic-ai/claude-code": "^2.1.39",
+    "@modelcontextprotocol/sdk": "^1.26.0",
+    "node-fetch": "^2.7.0"
+  }
+}
