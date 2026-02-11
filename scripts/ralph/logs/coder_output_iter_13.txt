@@ -1,0 +1,179 @@
+<FILE path="main.dart">
+void main() {
+  // ... 기존 코드
+  const String _kGalleryAssetBundle = 'assets';
+  bool _isDepthEstimationEnabled = true; // 새로운 기능 플래그
+  
+  WidgetsFlutterBinding.ensureInitialized().._disableShaderErrors = true;
+  
+  // ... 기존 코드
+}
+</FILE>
+
+<FILE path="model/midas_response.dart">
+class MiDaSResponse {
+  final String depthMap; // depth_map 이미지 URL 또는 Base64 인코딩
+
+  MiDaSResponse({required this.depthMap});
+
+  factory MiDaSResponse.fromJson(Map<String, dynamic> json) {
+    return MiDaSResponse(
+      depthMap: json['depth_map'],
+    );
+  }
+}
+</FILE>
+
+<FILE path="data/midas_repository.dart">
+import 'package:dio/dio.dart';
+import 'package:image_picker/image_picker.dart';
+import 'dart:typed_data';
+import 'package:midas_repository/model/midas_response.dart';
+
+class MiDaSDepthRepository implements DepthRepository {
+  final Dio _dio;
+
+  MiDaSDepthRepository(this._dio);
+
+  @override
+  Future<MiDaSResponse> estimateDepth(File image) async {
+    // JPEG 압축
+    final compressedImage = await compressImage(image, quality: 85);
+
+    // Dio를 사용한 서버 요청
+    final response = await _dio.post(
+      'http://your_server_url/estimate_depth',
+      data: FormData.fromMap({
+        'image': MultipartFile.fromBytes(
+          compressedImage,
+          filename: 'image.jpg',
+          contentType: MediaType.parse('image/jpeg'),
+        ),
+      }),
+    );
+
+    return MiDaSResponse.fromJson(response.data);
+  }
+
+  Future<Uint8List> compressImage(File image, {int quality = 85}) async {
+    // 이미지 resizing 및 JPEG 압축
+    final ui.Image uiImage = await decodeImageFromList(image.readAsBytesSync());
+    final ByteData byteData = await uiImage.toByteData(format: ui.ImageFormat.jpeg, quality: quality/100);
+    return byteData!.buffer.asUint8List();
+  }
+}
+</FILE>
+
+<FILE path="domain/usecases/get_depth_usecase.dart">
+import 'package:domain/repositories/depth_repository.dart';
+import 'package:domain/entities/failure.dart';
+
+class DepthEstimationUseCase {
+  final DepthRepository _repository;
+
+  DepthEstimationUseCase(this._repository);
+
+  Future<Either<DepthMap, Failure>> call(File image) async {
+    try {
+      final response = await _repository.estimateDepth(image);
+      // DepthMap을 반환하는 로직
+      return Right(response.depthMap);
+    } on DioError catch (e) {
+      // 네트워크 오류 처리
+      return Left(Failure(message: 'Network error: ${e.message}'));
+    } catch (e) {
+      // 기타 오류 처리
+      return Left(Failure(message: 'Unexpected error: $e'));
+    }
+  }
+}
+</FILE>
+
+<FILE path="presentation/viewmodels/depth_estimation_viewmodel.dart">
+import 'package:presentation/usecases/depth_estimation_usecase.dart';
+import 'package:rx_notifier/rx_notifier.dart';
+
+class DepthEstimationViewModel extends ViewModel {
+  final DepthEstimationUseCase _useCase;
+
+  DepthEstimationViewModel(this._useCase);
+
+  final _depthMap = Rxn<String>();
+  final _isLoading = Rx<bool>(false);
+  final _error = Rxn<String>();
+
+  String? get depthMap => _depthMap.value;
+
+  bool get isLoading => _isLoading.value;
+  String? get error => _error.value;
+
+  Future<void> estimateDepth(File image) async {
+    _isLoading.value = true;
+    _error.value = null;
+
+    final result = await _useCase(image);
+
+    _isLoading.value = false;
+
+    result.when(
+      (depthMap) {
+        _depthMap.value = depthMap;
+      },
+      (failure) {
+        _error.value = failure.message;
+      },
+    );
+  }
+}
+</FILE>
+
+<FILE path="presentation/views/home_screen.dart">
+import 'package:flutter/material.dart';
+import 'package:presentation/viewmodels/depth_estimation_viewmodel.dart';
+import 'package:rx_notifier/rx_notifier.dart';
+
+class HomeScreen extends StatelessWidget {
+  final DepthEstimationViewModel _viewModel;
+
+  const HomeScreen(this._viewModel, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('3D Scanner'),
+      ),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // ... 기존 카메라 프리뷰 UI
+            if (_viewModel.depthMap != null)
+              Image.memory(
+                base64Decode(_viewModel.depthMap!),
+                width: 300,
+                height: 300,
+              ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              onPressed: () async {
+                final image = await takePhoto(); //假设 takePhoto() 함수 구현
+                await _viewModel.estimateDepth(image);
+              },
+              child: const Text('Estimate Depth'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+</FILE>
+
+<FILE path="pubspec.yaml">
+dependencies:
+  dio: ^5.0.3
+  path_provider: ^2.0.11
+  image_picker: ^0.8.5
+  # 기타 종속성
+</FILE>

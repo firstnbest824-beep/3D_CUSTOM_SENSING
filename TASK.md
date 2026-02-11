@@ -127,7 +127,7 @@ graph LR
 - [/] **32-35**: CORS, rate limiting (express-rate-limit 패턴), error handling.
 
 #### Iteration 36-45: Volume Estimation Algorithm
-- [ ] **36-38**: Integrate MiDaS depth estimation model (RTX 5090).
+- [/] **36-38**: Integrate MiDaS depth estimation model (RTX 5090).
 - [ ] **39-41**: Depth map post-processing (noise reduction, edge enhancement).
 - [ ] **42-44**: Depth-to-volume conversion (camera calibration + geometric calculations).
 - [ ] **45**: **Ralph Review**: Algorithm precision and GPU optimization.
