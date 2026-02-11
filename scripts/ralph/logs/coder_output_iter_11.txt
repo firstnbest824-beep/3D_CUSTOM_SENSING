@@ -1,0 +1,264 @@
+<FILE path="lib/data/dio_client.dart">
+import 'package:dio/dio.dart';
+import 'package:your_app/data/models/estimate_request.dart';
+import 'package:your_app/data/models/estimate_response.dart';
+
+class DioClient {
+  final Dio _dio;
+
+  DioClient(this._dio);
+
+  Future<EstimateResponse> postEstimate(EstimateRequest request) async {
+    try {
+      final response = await _dio.post(
+        '/estimate',
+        data: FormData(
+          map: {
+            'image': MultipartFile.fromBytes(
+              request.imageBytes,
+              filename: 'image.jpg',
+              contentType: MediaType.parse('image/jpeg'),
+            ),
+            'metadata': request.metadata,
+          },
+        ),
+      );
+
+      return EstimateResponse.fromJson(response.data);
+    } on DioError catch (e) {
+      throw Exception('Failed to post estimate: ${e.message}');
+    }
+  }
+}
+</FILE>
+
+<FILE path="lib/data/models/estimate_request.dart">
+class EstimateRequest {
+  final List<int> imageBytes;
+  final Map<String, dynamic> metadata;
+
+  EstimateRequest({
+    required this.imageBytes,
+    required this.metadata,
+  });
+
+  factory EstimateRequest.fromJson(Map<String, dynamic> json) {
+    return EstimateRequest(
+      imageBytes: json['imageBytes'],
+      metadata: json['metadata'],
+    );
+  }
+}
+</FILE>
+
+<FILE path="lib/data/models/estimate_response.dart">
+class EstimateResponse {
+  final String result;
+
+  EstimateResponse({required this.result});
+
+  factory EstimateResponse.fromJson(Map<String, dynamic> json) {
+    return EstimateResponse(
+      result: json['result'],
+    );
+  }
+}
+</FILE>
+
+<FILE path="lib/repository/estimate_repository.dart">
+import 'package:your_app/data/dio_client.dart';
+import 'package:your_app/data/models/estimate_request.dart';
+import 'package:your_app/data/models/estimate_response.dart';
+
+class EstimateRepository {
+  final DioClient _dioClient;
+
+  EstimateRepository(this._dioClient);
+
+  Future<EstimateResponse> postEstimate(EstimateRequest request) async {
+    return await _dioClient.postEstimate(request);
+  }
+}
+</FILE>
+
+<FILE path="lib/domain/image_utils.dart">
+import 'package:image/image.dart' as img;
+
+class ImageUtils {
+  static Future<Uint8List> resizeAndCompressImage(
+    Uint8List imageBytes, {
+    int width = 512,
+  }) async {
+    final image = img.decodePng(imageBytes);
+    final resizedImage = img.copyResize(image, width: width);
+    final compressedImage = img.encodePng(resizedImage);
+
+    return compressedImage;
+  }
+}
+</FILE>
+
+<FILE path="lib/presentation/viewmodels/estimate_viewmodel.dart">
+import 'package:your_app/repository/estimate_repository.dart';
+import 'package:your_app/data/models/estimate_request.dart';
+import 'package:your_app/domain/image_utils.dart';
+
+class EstimateViewModel with ChangeNotifier {
+  final EstimateRepository _repository;
+  String? _result;
+  bool _isLoading = false;
+  String? _error;
+
+  EstimateViewModel(this._repository);
+
+  String? get result => _result;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+
+  Future<void> estimateImage(Uint8List imageBytes, Map<String, dynamic> metadata) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final compressedImage = await ImageUtils.resizeAndCompressImage(imageBytes);
+      final request = EstimateRequest(
+        imageBytes: compressedImage,
+        metadata: metadata,
+      );
+
+      final response = await _repository.postEstimate(request);
+      _result = response.result;
+    } on Exception catch (e) {
+      _error = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+}
+</FILE>
+
+<FILE path="lib/presentation/views/camera_view.dart">
+import 'package:flutter/material.dart';
+import 'package:your_app/presentation/viewmodels/estimate_viewmodel.dart';
+
+class CameraView extends StatefulWidget {
+  @override
+  _CameraViewState createState() => _CameraViewState();
+}
+
+class _CameraViewState extends State<CameraView> {
+  final _viewModel = EstimateViewModel(EstimateRepository(DioClient(Dio())));
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Stack(
+        children: [
+          // Camera preview widget
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: CameraPreview(),
+          ),
+          Positioned(
+            bottom: 20,
+            left: 0,
+            right: 0,
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ElevatedButton(
+                    onPressed: () async {
+                      // Handle capture logic
+                      final imageBytes = await captureImage();
+                      _viewModel.estimateImage(imageBytes, {});
+                    },
+                    child: Text('Capture'),
+                  ),
+                  SizedBox(height: 10),
+                  ElevatedButton(
+                    onPressed: () async {
+                      // Handle estimate logic
+                      final imageBytes = await captureImage();
+                      _viewModel.estimateImage(imageBytes, {});
+                    },
+                    child: Text('Estimate'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+</FILE>
+
+<FILE path="lib/tests/estimate_repository_test.dart">
+import 'package:test/test.dart';
+import 'package:your_app/repository/estimate_repository.dart';
+import 'package:your_app/data/dio_client.dart';
+import 'package:your_app/data/models/estimate_request.dart';
+
+void main() {
+  group('EstimateRepository', () {
+    late DioClient dioClient;
+    late EstimateRepository repository;
+
+    setUp(() {
+      dioClient = DioClient(Dio());
+      repository = EstimateRepository(dioClient);
+    });
+
+    test('postEstimate should return EstimateResponse', () async {
+      final request = EstimateRequest(
+        imageBytes: Uint8List.fromList([]),
+        metadata: {},
+      );
+
+      final response = await repository.postEstimate(request);
+
+      expect(response, isNotNull);
+    });
+  });
+}
+</FILE>
+
+<FILE path="lib/tests/estimate_viewmodel_test.dart">
+import 'package:test/test.dart';
+import 'package:your_app/presentation/viewmodels/estimate_viewmodel.dart';
+import 'package:your_app/repository/estimate_repository.dart';
+import 'package:your_app/data/dio_client.dart';
+
+void main() {
+  group('EstimateViewModel', () {
+    late EstimateViewModel viewModel;
+
+    setUp(() {
+      final dioClient = DioClient(Dio());
+      final repository = EstimateRepository(dioClient);
+      viewModel = EstimateViewModel(repository);
+    });
+
+    test('estimateImage should update result when successful', () async {
+      await viewModel.estimateImage(Uint8List.fromList([]), {});
+
+      expect(viewModel.result, isNotNull);
+    });
+
+    test('estimateImage should handle errors', () async {
+      await expectLater(
+        () async => await viewModel.estimateImage(Uint8List.fromList([]), {}),
+        throwsException,
+      );
+    });
+  });
+}
+</FILE>

@@ -1695,3 +1695,22 @@ class ImageCapture {
     - 카메라 관련 기능을 관리하는 클래스입니다.
     - 구체적인 내용은 diff가 중간에 끊어져 자세한 내역을 확인할 수 없습니다.
 ---
+### Diff 요약 (한글):
+以下은 Git Diff의 변경사항을 요약한 내용입니다:
+
+- **TASK.md**
+  - FastAPI 프로젝트 구조 (`/app`, `/models`, `/utils`) 설정 작업 완료
+
+- **app/routes/health.py**
+  - 新建文件，添加了健康检查 endpoint
+  - GET `/health` 接口，返回服务器状态信息
+
+- **app/routes/scanner.py**
+  - 新建文件，添加了扫描功能 endpoint
+  - POST `/scan` 接口，处理图像数据并返回结果
+  - 使用 Dio 实现流式响应
+
+- **app/services/scanner_service.py**
+  - 新建文件，实现了 ScannerService 类
+  - 添加了 process_scan 方法，处理扫描数据
+---
