@@ -1,0 +1,120 @@
+<FILE path="pubspec.yaml">
+dependencies:
+  dio: ^5.3.1
+  http_client: ^5.0.0
+</FILE>
+
+<FILE path="lib/core/utils/retry_handler.dart">
+class RetryHandler {
+  final int _maxRetries = 3;
+  final Duration _initialDelay = const Duration(milliseconds: 500);
+  
+  Future<T> withRetry<T>(Future<T> Function() request) async {
+    for (int i = 0; i < _maxRetries; i++) {
+      try {
+        return await request();
+      } catch (e) {
+        if (i == _maxRetries - 1) rethrow;
+        await Future.delayed(_initialDelay * (i + 1));
+      }
+    }
+    throw Exception('Failed after $_maxRetries retries');
+  }
+}
+</FILE>
+
+<FILE path="lib/core/utils/response_handler.dart">
+class ResponseHandler {
+  static Future<T> handleResponse<T>(Future<Response> response) async {
+    try {
+      final resp = await response;
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        return T.fromJson(resp.data);
+      } else if (resp.statusCode >= 400 && resp.statusCode < 500) {
+        throw ClientErrorException(resp.data['message']);
+      } else {
+        throw ServerErrorException(resp.data['message']);
+      }
+    } catch (e) {
+      throw Exception('Request failed: $e');
+    }
+  }
+}
+</FILE>
+
+<FILE path="lib/core/dio/dio_client.dart">
+import 'package:dio/dio.dart';
+import 'package:http_client/http_client.dart';
+  
+class DioClient {
+  final Dio _dio;
+  
+  DioClient(this._dio) {
+    _dio.options.baseUrl = 'https://your-base-url.com';
+    _dio.interceptors.add(LogInterceptor(
+      request: true,
+      response: true,
+      error: true,
+    ));
+  }
+  
+  Future<IOClient> get client async {
+    _dio.httpClientAdapter = HttpClientAdapter(
+      HttpClient(
+        connectionTimeout: const Duration(seconds: 10),
+      ),
+    );
+    return _dio.httpClientAdapter;
+  }
+}
+</FILE>
+
+<FILE path="lib/core/dio/dio_client_impl.dart">
+import 'package:get_it/get_it.dart';
+  
+class DioClientImpl {
+  static Future<void> init() async {
+    final dio = Dio();
+    final dioClient = DioClient(dio);
+    await GetIt.I.registerSingleton<DioClient>(dioClient);
+  }
+}
+</FILE>
+
+<FILE path="lib/data/datasources/remote_data_source.dart">
+import 'package:dio/dio.dart';
+import '../utils/retry_handler.dart';
+import '../utils/response_handler.dart';
+  
+class RemoteDataSource {
+  final DioClient _dioClient;
+  
+  RemoteDataSource(this._dioClient);
+  
+  Future<T> request<T>(
+    String path, {
+    Map<String, dynamic>? params,
+  }) async {
+    final request = () async {
+      final response = await _dioClient._dio.get(
+        path,
+        queryParameters: params,
+      );
+      return ResponseHandler.handleResponse<T>(response);
+    };
+    return RetryHandler().withRetry(request);
+  }
+}
+</FILE>
+
+<FILE path="lib/app.dart">
+import 'package:flutter/material.dart';
+import 'package:get_it/get_it.dart';
+import 'core/dio/dio_client_impl.dart';
+  
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await DioClientImpl.init();
+  runApp(const MyApp());
+}
+</FILE>
