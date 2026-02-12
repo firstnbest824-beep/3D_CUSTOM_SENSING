@@ -1,76 +1,151 @@
-<FILE path="app/routes/health.py">
-from fastapi import APIRouter
+<FILE path="domain/entities/historical_data_entity.dart">
+class HistoricalDataEntity {
+  final List<HistoricalDataPoint> dataPoints;
+  final DateTime timestamp;
+  
+  HistoricalDataEntity({required this.dataPoints, required this.timestamp});
+}
 
-router = APIRouter()
-
-@router.get("/health")
-async def health_check():
-    return {"status": "ok", "message": "Server is healthy"}
+class HistoricalDataPoint {
+  final double value;
+  final DateTime time;
+  
+  HistoricalDataPoint({required this.value, required this.time});
+}
 </FILE>
 
-<FILE path="models/scanner_data.py">
-from pydantic import BaseModel
-import json
-
-class ScannerData(BaseModel):
-    id: str
-    name: str
-    data: dict
-
-    class Config:
-        json_schema = "scanner_data_schema"
-
-    def to_dict(self):
-        return json.loads(self.json())
-
-    @classmethod
-    def from_json(cls, json_str):
-        return cls.parse_raw(json_str)
+<FILE path="domain/entities/historical_data_response.dart">
+class HistoricalDataResponse {
+  final HistoricalDataEntity data;
+  final DateTime requestTimestamp;
+  final int statusCode;
+  
+  HistoricalDataResponse({
+    required this.data,
+    required this.requestTimestamp,
+    required this.statusCode,
+  });
+}
 </FILE>
 
-<FILE path="utils/image_processor.py">
-from PIL import Image
-import io
-
-def compress_image(image_data: bytes, quality: int = 85) -> bytes:
-    image = Image.open(io.BytesIO(image_data))
-    resized_image = image.resize((800, 600))  # Resize to standard dimensions
-    buffer = io.BytesIO()
-    resized_image.save(buffer, format="JPEG", quality=quality)
-    return buffer.getvalue()
+<FILE path="domain/usecases/fetch_historical_data_usecase.dart">
+class FetchHistoricalDataUseCase {
+  final HistoricalDataRepository _repository;
+  
+  FetchHistoricalDataUseCase(this._repository);
+  
+  Future<HistoricalDataEntity> execute(
+    DateTime startDate,
+    DateTime endDate,
+  ) async {
+    return await _repository.fetchHistoricalData(
+      startDate: startDate,
+      endDate: endDate,
+    );
+  }
+}
 </FILE>
 
-<FILE path="app/services/scanner_service.py">
-from models.scanner_data import ScannerData
-from utils.image_processor import compress_image
-
-class ScannerService:
-    async def process_scan(self, image_data: bytes) -> dict:
-        compressed_image = compress_image(image_data)
-        return {
-            "id": "scan_001",
-            "name": "processed_image",
-            "data": compressed_image.decode('latin-1')  # Convert bytes to string for JSON serialization
-        }
+<FILE path="domain/ports/historical_data_repository.dart">
+abstract class HistoricalDataRepository {
+  Future<HistoricalDataEntity> fetchHistoricalData({
+    required DateTime startDate,
+    required DateTime endDate,
+  });
+}
 </FILE>
 
-<FILE path="app/routes/scanner.py">
-from fastapi import APIRouter, UploadFile, File
-from app.services.scanner_service import ScannerService
-import dio
+<FILE path="domain/ports/historical_data_adapter.dart">
+class HistoricalDataAdapter {
+  HistoricalDataEntity adapt(Map<String, dynamic> json) {
+    return HistoricalDataEntity(
+      dataPoints: json['dataPoints']
+          .map((point) => HistoricalDataPoint(
+                value: point['value'],
+                time: DateTime.parse(point['time']),
+              ))
+          .toList(),
+      timestamp: DateTime.parse(json['timestamp']),
+    );
+  }
+}
+</FILE>
 
-router = APIRouter()
-scanner_service = ScannerService()
-
-@router.post("/scan")
-async def scan(file: UploadFile = File(...)):
-    image_data = await file.read()
-    result = await scanner_service.process_scan(image_data)
+<FILE path="data/repositories/historical_data_repository_impl.dart">
+class HistoricalDataRepositoryImpl implements HistoricalDataRepository {
+  final Dio _dio;
+  final HistoricalDataAdapter _adapter;
+  
+  HistoricalDataRepositoryImpl(
+    this._dio,
+    this._adapter,
+  );
+  
+  @override
+  Future<HistoricalDataEntity> fetchHistoricalData({
+    required DateTime startDate,
+    required DateTime endDate,
+  }) async {
+    final response = await _dio.get(
+      '/historical-data',
+      queryParameters: {
+        'start_date': startDate.toIso8601String(),
+        'end_date': endDate.toIso8601String(),
+      },
+    );
     
-    # Using Dio for streaming response
-    return dio.create_response(
-        data=result,
-        status_code=200,
-        headers={"Content-Type": "application/json"}
-    )
+    return _adapter.adapt(response.data);
+  }
+}
+</FILE>
+
+<FILE path="data/dio_client.dart">
+Dio dioClient() {
+  final dio = Dio();
+  dio.options.baseUrl = 'http://your-server-ip:5000';
+  dio.options.connectTimeout = 500; // 500ms
+  dio.options.receiveTimeout = 500; // 500ms
+  dio.options.headers = {
+    'Content-Type': 'application/json',
+  };
+  return dio;
+}
+</FILE>
+
+<FILE path="presentation/viewmodels/historical_data_viewmodel.dart">
+class HistoricalDataViewModel with ChangeNotifier {
+  final FetchHistoricalDataUseCase _useCase;
+  HistoricalDataEntity? _historicalData;
+  
+  HistoricalDataViewModel(this._useCase);
+  
+  Future<void> fetchHistoricalData(
+    DateTime startDate,
+    DateTime endDate,
+  ) async {
+    try {
+      _historicalData = await _useCase.execute(startDate, endDate);
+      notifyListeners();
+    } catch (e) {
+      // 에러 처리 로직
+    }
+  }
+  
+  HistoricalDataEntity? get historicalData => _historicalData;
+}
+</FILE>
+
+<FILE path="frameworks/filters/historical_data_filter.dart">
+class HistoricalDataFilter {
+  List<HistoricalDataPoint> filterByDate(
+    List<HistoricalDataPoint> dataPoints,
+    DateTime startDate,
+    DateTime endDate,
+  ) {
+    return dataPoints.where((point) {
+      return point.time.isAfter(startDate) &&
+          point.time.isBefore(endDate);
+    }).toList();
+  }
+}
 </FILE>

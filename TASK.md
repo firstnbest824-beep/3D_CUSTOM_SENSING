@@ -162,8 +162,8 @@ graph LR
 **Goal**: 대규모 확장 및 고급 기능 구현
 
 #### Iteration 76-85: Database Integration
-- [/] **76-78**: Setup PostgreSQL for session logging (timestamp, volume, blockage %).
-- [ ] **79-81**: Implement historical data API for trend analysis.
+- [x] **76-78**: Setup PostgreSQL for session logging (timestamp, volume, blockage %).
+- [/] **79-81**: Implement historical data API for trend analysis.
 - [ ] **82-85**: Add user authentication (JWT) for multi-tenant support.
 
 #### Iteration 86-95: Machine Learning Enhancement
