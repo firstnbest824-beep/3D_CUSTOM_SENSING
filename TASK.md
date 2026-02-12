@@ -134,7 +134,7 @@ graph LR
 #### Iteration 45-50: Session-based Comparison (Scenario B)
 - [x] **45-46**: Implement `POST /api/v1/sessions` (Before/After session storage).
 - [x] **47-48**: Implement comparison logic in `volume_service.py` (Before vs After delta).
-- [/] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
+- [x] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
 
 ---
 
@@ -142,7 +142,7 @@ graph LR
 **Goal**: Client-Server 통합 및 성능 최적화
 
 #### Iteration 51-60: Integration Testing
-- [ ] **51-53**: Connect Android client to live server.
+- [/] **51-53**: Connect Android client to live server.
 - [ ] **54-57**: End-to-end latency profiling (camera capture → response).
 - [ ] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 

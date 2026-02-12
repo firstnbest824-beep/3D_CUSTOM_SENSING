@@ -1780,3 +1780,24 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
     - 删除了与`stream_upload_service.dart`相关的代码。
     - 新增了`volume_service.py`中的`calculate_delta`函数，用于计算体积差值，并包含了对负值体积的错误处理。
 ---
+### Diff 요약 (한글):
+以下은 Git Diff의 변경사항을 한글로 요약한 것입니다:
+
+- **TASK.md 파일**:
+  - 47-48번 작업: `volume_service.py`에 비교 로직 구현 완료.
+  - 49-50번 작업: 랄프 리뷰를 위한 세션 기반 비교 샘플 精度 테스트進行中.
+
+- **새로 생성된 파일**:
+  - **data/repositories/capture_and_compare_repository.dart**:
+    - `CaptureAndCompareRepository` 추상 클래스 생성.
+    - `captureImage()`와 `compareImages()` 메서드 정의.
+
+  - **data/repositories/impl/capture_and_compare_repository_impl.dart**:
+    - `CaptureAndCompareRepositoryImpl` 클래스 생성.
+    - `Dio`를 사용한 이미지 캡처 및 비교 로직 구현 (현재는 TODO 상태).
+
+  - **domain/use_cases/capture_and_compare_images_use_case.dart**:
+    - `CaptureAndCompareImagesUseCase` 클래스 생성 (현재는 구현 중).
+
+이번 변경은 주로 세션 기반 비교 기능을 위한 백엔드 로직 구현과 관련된 파일 추가 및 작업 진행상태 업데이트를 포함합니다.
+---

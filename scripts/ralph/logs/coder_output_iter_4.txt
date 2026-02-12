@@ -1,73 +1,146 @@
-<FILE path="data/data_sources/remote/retry_interceptor.dart">
+<FILE path="lib/dio_client.dart">
 import 'package:dio/dio.dart';
 
-class RetryInterceptor with Interceptor {
-  @override
-  Future<void> onError(DioError err, ErrorInterceptorHandler handler) async {
-    final Options options = err.requestOptions;
-    final int maxRetries = 3;
-    int retryCount = 0;
+class DioClient {
+  final Dio _dio;
 
-    while (retryCount < maxRetries) {
+  DioClient(this._dio);
+
+  factory DioClient.create() {
+    final dio = Dio();
+    dio.options.baseUrl = 'http://192.168.0.100:8000';
+    dio.options.connectTimeout = 5000;
+    dio.options.receiveTimeout = 3000;
+    return DioClient(dio);
+  }
+
+  Future<ResponseBody> sendImage(RequestOptions options) async {
+    try {
+      final response = await _dio.post(
+        '/process-image',
+        options: options,
+      );
+      return response.data;
+    } on DioError catch (e) {
+      throw Exception('Failed to send image: ${e.message}');
+    }
+  }
+}
+</FILE>
+
+<FILE path="lib/scanner_repository.dart">
+import 'package:dio/dio.dart';
+import 'package:image/image.dart' as img;
+import 'package:your_app/native_camera_view.dart';
+
+class ScannerRepository {
+  final DioClient _dioClient;
+  final NativeCameraView _cameraView;
+
+  ScannerRepository(this._dioClient, this._cameraView);
+
+  Future<void> captureAndSendImage() async {
+    try {
+      final image = await _cameraView.captureImage();
+      final compressedImage = await _compressImage(image);
+      final resizedImage = await _resizeImage(compressedImage, width: 1920, height: 1080);
+      
+      final stream = Stream.fromBytes(resizedImage);
+      final options = RequestOptions(
+        headers: {
+          'Content-Type': 'image/jpeg',
+        },
+        data: stream,
+      );
+
+      await _dioClient.sendImage(options);
+    } on Exception catch (e) {
+      throw Exception('Failed to process and send image: $e');
+    }
+  }
+
+  Future<Uint8List> _compressImage(Uint8List image) async {
+    final decodedImage = img.decodeJpg(image);
+    final compressedImage = img.encodeJpg(decodedImage, quality: 85);
+    return compressedImage;
+  }
+
+  Future<Uint8List> _resizeImage(Uint8List image, {required int width, required int height}) async {
+    final decodedImage = img.decodeImage(image);
+    final resizedImage = img.copyResize(decodedImage, width: width, height: height);
+    final jpegImage = img.encodeJpg(resizedImage);
+    return jpegImage;
+  }
+}
+</FILE>
+
+<FILE path="android/src/main/kotlin/com/your_company/3d_scanner_app/native_camera_view.kt">
+import android.hardware.camera2.*
+import android.media.Image
+import android.media.ImageReader
+import io.reactivex.Single
+import java.nio.ByteBuffer
+
+class NativeCameraView(private val context: Context) {
+  private lateinit var cameraDevice: CameraDevice
+  private lateinit var captureSession: CameraCaptureSession
+  private lateinit var imageReader: ImageReader
+
+  fun captureImage(): Single<Image> {
+    return Single.create { emitter ->
       try {
-        retryCount++;
-        final Response response = await handler.retry(err.requestOptions);
-        return response;
-      } on DioError catch (e) {
-        if (retryCount >= maxRetries) {
-          rethrow;
-        }
-        await Future.delayed(Duration(milliseconds: 500 * retryCount));
+        openCamera()
+        setupImageReader()
+        createCaptureSession()
+
+        captureSession.capture(
+          CaptureRequest.Builder(
+            cameraDevice.id,
+            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
+          ).build(),
+          object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureCompleted(
+              session: CameraCaptureSession,
+              request: CaptureRequest,
+              result: TotalCaptureResult
+            ) {
+              result.image?.let { image ->
+                processImage(image)
+                emitter.onSuccess(image)
+              }
+            }
+          },
+          null
+        )
+      } catch (e: Exception) {
+        emitter.onError(e)
       }
     }
   }
-}
-</FILE>
 
-<FILE path="data/data_sources/remote/network_service.dart">
-import 'package:dio/dio.dart';
-import 'retry_interceptor.dart';
-
-class NetworkService {
-  final Dio _dio;
-
-  NetworkService(this._dio) {
-    _dio.interceptors.add(RetryInterceptor());
-    _dio.options.connectTimeout = 5000;
-    _dio.options.receiveTimeout = 5000;
-    _dio.options.headers = {
-      'Connection': 'keep-alive',
-    };
-  }
-
-  Future<Response> uploadStream(String url, Stream data) async {
-    final Options options = Options(
-      headers: {
-        'Content-Type': 'application/octet-stream',
-      },
-    );
-    return await _dio.post(
-      url,
-      data: data,
-      options: options,
-    );
-  }
-}
-</FILE>
-
-<FILE path="data/repositories/repository.dart">
-class Repository {
-  final NetworkService _networkService;
-
-  Repository(this._networkService);
-
-  Future<void> sendData() async {
-    try {
-      final Response response = await _networkService.post('endpoint', data);
-      // Handle response
-    } on DioError catch (e) {
-      // Handle error
+  private fun processImage(image: Image) {
+    image.planes[0].buffer.getByteArray().let { bytes ->
+      image.close()
+      // Handle JPEG conversion and processing here
     }
+  }
+
+  private fun openCamera() {
+    // Camera device opening logic
+  }
+
+  private fun setupImageReader() {
+    imageReader = ImageReader.newInstance(
+      1,
+      ImageFormat.JPEG,
+      1,
+      1,
+      null
+    )
+  }
+
+  private fun createCaptureSession() {
+    // Capture session creation logic
   }
 }
 </FILE>
