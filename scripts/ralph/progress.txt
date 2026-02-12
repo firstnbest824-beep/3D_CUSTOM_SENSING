@@ -1744,3 +1744,6 @@ class ImageCapture {
   - JPEG压缩과 서버通信 기능 추가.
   - 미완성의 return 문存在.
 ---
+### Diff 요약 (한글):
+ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
+---
