@@ -152,8 +152,8 @@ graph LR
 - [x] **67-70**: Stress test with concurrent requests (10, 50, 100 clients).
 
 #### Iteration 71-75: Optimization Sprint
-- [/] **71-72**: Profile GPU memory usage and optimize batch processing.
-- [ ] **73-74**: Implement frame downsampling for low-bandwidth scenarios (960x540 JPEG).
+- [x] **71-72**: Profile GPU memory usage and optimize batch processing.
+- [/] **73-74**: Implement frame downsampling for low-bandwidth scenarios (960x540 JPEG).
 - [ ] **75**: **Ralph Review**: Production readiness and scaling strategy.
 
 ---

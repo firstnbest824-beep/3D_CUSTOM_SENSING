@@ -1929,3 +1929,19 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
     - Build 단계: Flutter 빌드 명령어 실행
     - Test 단계: 현재 내용 미완성(오류 가능)
 ---
+### Diff 요약 (한글):
+- **TASK.md**
+  - **Iteration 61-70: GPU Load Balancing**
+    - **67-70**: 스트레스 테스트 (10, 50, 100 클라이언트로 동시 요청) 완료
+  - **Iteration 71-75: Optimization Sprint**
+    - **71-72**: GPU 메모리 사용량 프로파일링 및 배치 처리 최적화 진행 중
+
+- **android/app/src/main/java/NativeCameraView.kt**
+  - 새로운 파일 추가
+  - NativeCameraView 클래스 생성
+  - Context 및 FlutterView 초기화
+  - "gpu_memory_channel" MethodChannel 설정
+  - getGpuMemoryInfo() 메서드 추가:
+    - ActivityManager를 통해 메모리 정보 가져옴
+    - GPU 사용 메모리 및 총 메모리 조회
+---
