@@ -1,26 +1,48 @@
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-import time
-from typing import Optional
+"""Rain Gutter Trash Volume Estimation Server"""
+import uvicorn
+from fastapi import FastAPI
+from contextlib import asynccontextmanager
 
-app = FastAPI()
+from server.config import settings
+from server.middleware.cors import add_cors
+from server.middleware.rate_limit import RateLimitMiddleware
+from server.routes import health, scan, upload
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """서버 시작/종료 시 GPU 모델 로딩/해제"""
+    print(f"🚀 서버 시작 — GPU {settings.PRIMARY_GPU} (RTX 5090)")
+    print(f"📦 MiDaS 모델 로딩: {settings.MIDAS_MODEL}")
+
+    # GPU 모델 로딩은 depth_service에서 lazy-init
+    yield
+
+    print("🛑 서버 종료 — GPU 리소스 해제")
+
+
+app = FastAPI(
+    title="Rain Gutter Scanner API",
+    description="빗물받이 쓰레기 부피 추정 API — RTX 5090/5080 기반",
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
-@app.post("/analyze")
-async def analyze(request: Request):
-    start_time = time.time()
-    data = await request.body()
-    # Process the data here
-    # Simulate processing time
-    processing_time = time.time() - start_time
-    if processing_time < 0.5:
-        # Add delay if necessary
-        time.sleep(max(0.5 - processing_time, 0))
-    return {"result": "success"}
+# ─── Middleware ───
+add_cors(app)
+app.add_middleware(RateLimitMiddleware, max_requests=settings.RATE_LIMIT_PER_MINUTE)
+
+# ─── Routes ───
+app.include_router(health.router, tags=["Health"])
+app.include_router(scan.router, prefix="/api/v1", tags=["Scan"])
+app.include_router(upload.router, prefix="/api/v1", tags=["Upload"])
+
+
+if __name__ == "__main__":
+    uvicorn.run(
+        "server.main:app",
+        host=settings.HOST,
+        port=settings.PORT,
+        reload=settings.DEBUG,
+        workers=settings.WORKERS,
+    )

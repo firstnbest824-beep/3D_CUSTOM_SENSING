@@ -133,8 +133,8 @@ graph LR
 
 #### Iteration 45-50: Session-based Comparison (Scenario B)
 - [x] **45-46**: Implement `POST /api/v1/sessions` (Before/After session storage).
-- [x] **47-48**: Implement comparison logic in `volume_service.py` (Before vs After delta).
-- [x] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
+- [/] **47-48**: Implement comparison logic in `volume_service.py` (Before vs After delta).
+- [ ] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
 
 ---
 
@@ -144,7 +144,7 @@ graph LR
 #### Iteration 51-60: Integration Testing
 - [x] **51-53**: Connect Android client to live server.
 - [x] **54-57**: End-to-end latency profiling (camera capture → response).
-- [/] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
+- [x] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 
 #### Iteration 61-70: GPU Load Balancing
 - [ ] **61-63**: Implement model replication on RTX 5080.

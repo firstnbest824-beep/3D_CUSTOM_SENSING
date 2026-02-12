@@ -1,174 +1,92 @@
-<FILE path="lib/services/session_service.dart">
-import 'package:dio/dio.dart';
-import 'package:riverpod/riverpod.dart';
-import 'package:base64/base64.dart';
-import 'package:image/image.dart' as img;
-
-class SessionService {
-  final Dio _dio;
-
-  SessionService(this._dio);
-
-  Future<SessionResponse> createSession(
-    String imageData,
-  ) async {
-    // Validate input
-    if (!isValidImage(imageData)) {
-      throw SessionError('Invalid image format');
-    }
-
-    // Base64 encoding
-    final bytes = img.decodeImage(imageData);
-    final base64Image = base64Encode(bytes);
-
-    try {
-      final response = await _dio.post(
-        '/api/v1/sessions',
-        data: {'image': base64Image},
-        options: Options(
-          headers: {
-            'Authorization': 'Bearer ${await getToken()}',
-          },
-        ),
-      );
-
-      return SessionResponse(
-        sessionId: response.data['sessionId'],
-        expiresAt: response.data['expiresAt'],
-      );
-    } on DioError catch (e) {
-      if (e.response != null) {
-        throw SessionError(e.response!.data['message']);
-      } else {
-        throw SessionError('Network error');
-      }
-    }
-  }
-
-  bool isValidImage(String imageData) {
-    // Implement image validation logic
-    return true;
-  }
-}
-
-class SessionResponse {
-  final String sessionId;
-  final String expiresAt;
-
-  SessionResponse({required this.sessionId, required this.expiresAt});
-}
-
-class SessionError implements Exception {
-  final String message;
-
-  SessionError(this.message);
-}
+<FILE path="domain/entities/volume_entity.py">
+class VolumeEntity:
+    def __init__(self, before: float, after: float):
+        if before < 0 or after < 0:
+            raise ValueError("Volumes cannot be negative")
+        self.before = before
+        self.after = after
+        self.delta = after - before
 </FILE>
 
-<FILE path="lib/providers/session_provider.dart">
-import 'package:riverpod/riverpod.dart';
-import 'package:session_service.dart';
+<FILE path="data/services/volume_service.py">
+from domain.entities.volume_entity import VolumeEntity
+from domain.exceptions.volume_exception import VolumeComparisonError
 
-final sessionProvider = FutureProvider<SessionResponse>((ref) async {
-  final image = ref.read(imageProvider);
-  final sessionService = SessionService(Dio());
+class VolumeService:
+    def __init__(self):
+        self.threshold = 0.5  # Default threshold of 0.5 units
 
-  return await sessionService.createSession(image);
-});
+    def calculate_delta(self, before: float, after: float) -> float:
+        delta = after - before
+        if abs(delta) > self.threshold:
+            raise VolumeComparisonError("Volume change exceeds threshold")
+        return delta
 
-final isLoadingProvider = StateProvider<bool>((ref) => false);
+    def compare_volumes(self, before_data: dict, after_data: dict) -> VolumeEntity:
+        try:
+            before_volume = before_data.get('volume', 0.0)
+            after_volume = after_data.get('volume', 0.0)
+            
+            delta = self.calculate_delta(before_volume, after_volume)
+            
+            return VolumeEntity(before_volume, after_volume)
+            
+        except Exception as e:
+            raise VolumeComparisonError("Failed to compare volumes") from e
 </FILE>
 
-<FILE path="lib/utils/security_utils.dart">
-import 'package:crypto/crypto.dart';
-
-class SecurityUtils {
-  static void validateToken(String token) {
-    // Implement token validation logic
-  }
-
-  static String generateChecksum(String data) {
-    final bytes = utf8.encode(data);
-    final checksum = sha256.convert(bytes).toString();
-    return checksum;
-  }
-}
+<FILE path="domain/exceptions/volume_exception.py">
+class VolumeComparisonError(Exception):
+    pass
 </FILE>
 
-<FILE path="lib/models/session_model.dart">
-class Session {
-  final String sessionId;
-  final String expiresAt;
+<FILE path="tests/test_volume_service.py">
+from unittest.mock import MagicMock
+from data.services.volume_service import VolumeService
+from domain.exceptions.volume_exception import VolumeComparisonError
 
-  Session({required this.sessionId, required this.expiresAt});
+def test_calculate_delta():
+    service = VolumeService()
+    
+    # Test normal delta calculation
+    assert service.calculate_delta(1.0, 1.5) == 0.5
+    
+    # Test threshold exceedance
+    try:
+        service.threshold = 0.4
+        service.calculate_delta(1.0, 1.5)
+        assert False, "Expected VolumeComparisonError"
+    except VolumeComparisonError:
+        pass
+    
+    # Test negative delta
+    assert service.calculate_delta(1.5, 1.0) == -0.5
 
-  factory Session.fromJson(Map<String, dynamic> json) {
-    return Session(
-      sessionId: json['sessionId'],
-      expiresAt: json['expiresAt'],
-    );
-  }
-}
-</FILE>
+def test_compare_volumes():
+    service = VolumeService()
+    
+    # Test valid comparison
+    before_data = {'volume': 1.0}
+    after_data = {'volume': 1.2}
+    result = service.compare_volumes(before_data, after_data)
+    assert result.before == 1.0
+    assert result.after == 1.2
+    
+    # Test invalid data
+    try:
+        before_data = {'volume': -1.0}
+        after_data = {'volume': 1.0}
+        service.compare_volumes(before_data, after_data)
+        assert False, "Expected ValueError"
+    except ValueError:
+        pass
 
-<FILE path="lib/interceptors/auth_interceptor.dart">
-import 'package:dio/dio.dart';
-import 'package:secure_storage.dart';
-
-class AuthInterceptor with Interceptor {
-  @override
-  Future<void> onRequest(
-    RequestOptions options,
-    RequestInterceptorHandler handler,
-  ) async {
-    final token = await SecureStorage().read('authToken');
-    if (token != null) {
-      options.headers['Authorization'] = 'Bearer $token';
-    }
-    handler.next(options);
-  }
-}
-</FILE>
-
-<FILE path="lib/helpers/image_helper.dart">
-import 'package:image/image.dart' as img;
-
-class ImageHelper {
-  static Future<String> processImage(String imagePath) async {
-    final image = await img.decodeImage(imagePath);
-    final processedImage = img.encodePng(image);
-    return base64Encode(processedImage);
-  }
-}
-</FILE>
-
-<FILE path="lib/helpers/http_helper.dart">
-import 'package:dio/dio.dart';
-
-class HttpHelper {
-  static Dio createSecureClient() {
-    final dio = Dio();
-    dio.options.baseUrl = 'https://your-api.com/api/v1';
-    dio.interceptors.add(AuthInterceptor());
-    return dio;
-  }
-}
-</FILE>
-
-<FILE path="lib/helpers/error_handler.dart">
-import 'package:dio/dio.dart';
-
-class ErrorHandler {
-  static void handleDioError(DioError error) {
-    if (error.type == DioErrorType.connectTimeout) {
-      throw SessionError('Connection timeout');
-    } else if (error.type == DioErrorType.receiveTimeout) {
-      throw SessionError('Receive timeout');
-    } else if (error.type == DioErrorType.response) {
-      throw SessionError(error.response!.data['message']);
-    } else {
-      throw SessionError('Unknown error');
-    }
-  }
-}
+    # Test exception handling
+    mock_before = MagicMock(volume=1.0)
+    mock_after = MagicMock(volume=2.0)
+    try:
+        service.threshold = 0.5
+        service.compare_volumes(mock_before, mock_after)
+    except VolumeComparisonError:
+        pass
 </FILE>
