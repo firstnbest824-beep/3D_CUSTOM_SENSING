@@ -1,146 +1,66 @@
-<FILE path="lib/dio_client.dart">
-import 'package:dio/dio.dart';
+<FILE path="lib/core/load_balancer.dart">
+class LoadBalancer {
+  final List<String> _servers;
+  int _currentServerIndex = 0;
 
-class DioClient {
-  final Dio _dio;
+  LoadBalancer(this._servers);
 
-  DioClient(this._dio);
+  String get nextServer {
+    final server = _servers[_currentServerIndex];
+    _currentServerIndex = (_currentServerIndex + 1) % _servers.length;
+    return server;
+  }
+}
+</FILE>
 
-  factory DioClient.create() {
+<FILE path="lib/core/dio_client.dart">
+class CustomDioClient {
+  final LoadBalancer _loadBalancer;
+
+  CustomDioClient(this._loadBalancer);
+
+  Future<Dio> getDio() async {
     final dio = Dio();
-    dio.options.baseUrl = 'http://192.168.0.100:8000';
-    dio.options.connectTimeout = 5000;
-    dio.options.receiveTimeout = 3000;
-    return DioClient(dio);
-  }
-
-  Future<ResponseBody> sendImage(RequestOptions options) async {
-    try {
-      final response = await _dio.post(
-        '/process-image',
-        options: options,
-      );
-      return response.data;
-    } on DioError catch (e) {
-      throw Exception('Failed to send image: ${e.message}');
-    }
+    dio.options.baseUrl = _loadBalancer.nextServer;
+    dio.interceptors.add(LogInterceptor(
+      request: true,
+      response: true,
+      error: true,
+    ));
+    return dio;
   }
 }
 </FILE>
 
-<FILE path="lib/scanner_repository.dart">
-import 'package:dio/dio.dart';
-import 'package:image/image.dart' as img;
-import 'package:your_app/native_camera_view.dart';
+<FILE path="lib/core/http_client.dart">
+class HTTPClient {
+  final CustomDioClient _dioClient;
 
-class ScannerRepository {
-  final DioClient _dioClient;
-  final NativeCameraView _cameraView;
+  HTTPClient(this._dioClient);
 
-  ScannerRepository(this._dioClient, this._cameraView);
-
-  Future<void> captureAndSendImage() async {
-    try {
-      final image = await _cameraView.captureImage();
-      final compressedImage = await _compressImage(image);
-      final resizedImage = await _resizeImage(compressedImage, width: 1920, height: 1080);
-      
-      final stream = Stream.fromBytes(resizedImage);
-      final options = RequestOptions(
-        headers: {
-          'Content-Type': 'image/jpeg',
-        },
-        data: stream,
-      );
-
-      await _dioClient.sendImage(options);
-    } on Exception catch (e) {
-      throw Exception('Failed to process and send image: $e');
-    }
+  Future<ResponseBody> get(String endpoint) async {
+    final dio = await _dioClient.getDio();
+    final response = await dio.get(endpoint);
+    return response.data;
   }
 
-  Future<Uint8List> _compressImage(Uint8List image) async {
-    final decodedImage = img.decodeJpg(image);
-    final compressedImage = img.encodeJpg(decodedImage, quality: 85);
-    return compressedImage;
-  }
-
-  Future<Uint8List> _resizeImage(Uint8List image, {required int width, required int height}) async {
-    final decodedImage = img.decodeImage(image);
-    final resizedImage = img.copyResize(decodedImage, width: width, height: height);
-    final jpegImage = img.encodeJpg(resizedImage);
-    return jpegImage;
+  Future<ResponseBody> post(String endpoint, dynamic data) async {
+    final dio = await _dioClient.getDio();
+    final response = await dio.post(endpoint, data: data);
+    return response.data;
   }
 }
 </FILE>
 
-<FILE path="android/src/main/kotlin/com/your_company/3d_scanner_app/native_camera_view.kt">
-import android.hardware.camera2.*
-import android.media.Image
-import android.media.ImageReader
-import io.reactivex.Single
-import java.nio.ByteBuffer
+<FILE path="lib/features/scan/data/datasources/remote_scan_datasource.dart">
+class RemoteScanDataSource {
+  final HTTPClient _httpClient;
 
-class NativeCameraView(private val context: Context) {
-  private lateinit var cameraDevice: CameraDevice
-  private lateinit var captureSession: CameraCaptureSession
-  private lateinit var imageReader: ImageReader
+  RemoteScanDataSource(this._httpClient);
 
-  fun captureImage(): Single<Image> {
-    return Single.create { emitter ->
-      try {
-        openCamera()
-        setupImageReader()
-        createCaptureSession()
-
-        captureSession.capture(
-          CaptureRequest.Builder(
-            cameraDevice.id,
-            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
-          ).build(),
-          object : CameraCaptureSession.CaptureCallback() {
-            override fun onCaptureCompleted(
-              session: CameraCaptureSession,
-              request: CaptureRequest,
-              result: TotalCaptureResult
-            ) {
-              result.image?.let { image ->
-                processImage(image)
-                emitter.onSuccess(image)
-              }
-            }
-          },
-          null
-        )
-      } catch (e: Exception) {
-        emitter.onError(e)
-      }
-    }
-  }
-
-  private fun processImage(image: Image) {
-    image.planes[0].buffer.getByteArray().let { bytes ->
-      image.close()
-      // Handle JPEG conversion and processing here
-    }
-  }
-
-  private fun openCamera() {
-    // Camera device opening logic
-  }
-
-  private fun setupImageReader() {
-    imageReader = ImageReader.newInstance(
-      1,
-      ImageFormat.JPEG,
-      1,
-      1,
-      null
-    )
-  }
-
-  private fun createCaptureSession() {
-    // Capture session creation logic
+  Future<ScanResult> scan(ScanRequest request) async {
+    final response = await _httpClient.post('/scan', request.toJson());
+    return ScanResult.fromJson(response);
   }
 }
 </FILE>

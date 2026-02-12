@@ -147,8 +147,8 @@ graph LR
 - [x] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 
 #### Iteration 61-70: GPU Load Balancing
-- [/] **61-63**: Implement model replication on RTX 5080.
-- [ ] **64-66**: Add FastAPI load balancer (round-robin between 5090/5080).
+- [x] **61-63**: Implement model replication on RTX 5080.
+- [/] **64-66**: Add FastAPI load balancer (round-robin between 5090/5080).
 - [ ] **67-70**: Stress test with concurrent requests (10, 50, 100 clients).
 
 #### Iteration 71-75: Optimization Sprint
