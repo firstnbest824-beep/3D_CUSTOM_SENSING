@@ -1811,3 +1811,15 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
   - 카메라2 API를 사용한 이미지 캡처 기능을 구현했습니다.
   - RxJava의 Single을 사용한 비동기 이미지 캡처 메소드가 추가되었습니다.
 ---
+### Diff 요약 (한글):
+- **TASK.md**
+  - **51-53**: 안드로이드 클라이언트 라이브 서버 연결 작업 완료
+  - **54-57**: 엔드투엔드 지연 분석 작업進行中
+
+- **domain/data sources/analysis_data_source.dart**
+  - 새 파일 추가: 데이터 분석을 위한 클래스 구조 구현
+    - `CameraCaptureData`: 이미지 스트림과 캡처 시간을 관리하는 클래스
+    - `AnalysisResult`: 분석 결과에 대한 시간 정보와 지연 시간을 관리하는 클래스
+    - `CameraAnalysisDataSource`: 데이터 분석을 위한 추상 클래스
+    - `CameraAnalysisImpl`: 실제 데이터 전송과 분석을 처리하는 구현 클래스
+---

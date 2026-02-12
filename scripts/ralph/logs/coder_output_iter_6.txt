@@ -1,177 +1,117 @@
-<FILE path="data/network/throttle_network_service.dart">
+<FILE path="lib/data/remote/dio_client.dart">
 import 'package:dio/dio.dart';
-import 'package:dio/transformer.dart';
-import 'dart:io';
-import 'package:async/async.dart';
 
-class UploadResult {
-  final String filename;
-  final int statusCode;
+class DioClient {
+  late Dio _dio;
 
-  UploadResult({required this.filename, required this.statusCode});
-}
-
-class UploadException implements Exception {
-  final String message;
-  final String? code;
-
-  UploadException({required this.message, this.code});
-}
-
-class ThrottleNetworkService {
-  final Dio _dio;
-
-  ThrottleNetworkService(this._dio);
-
-  Future<UploadResult> uploadWithThrottle(String url, File file, String token) async {
-    final stream = file.openRead();
-    final length = await file.length();
-
-    _dio.options.headers['Authorization'] = 'Bearer $token';
-
-    return _dio.post(
-      url,
-      data: stream.transform(
-        StreamTransformer.fromBytes((bytes) {
-          sleep(const Duration(milliseconds: 8));
-          return bytes;
-        }),
+  DioClient() {
+    _dio = Dio(
+      BaseOptions(
+        sendTimeout: const Duration(milliseconds: 500),
+        receiveTimeout: const Duration(milliseconds: 500),
       ),
-      cancelToken: CancelToken(),
-      onReceiveProgress: (received, total) {
-        // 진행률 업데이트
-      },
-    ).catchError((error) {
-      if (error is DioError) {
-        throw UploadException(
-          message: '서버 응답 오류: ${error.response?.statusCode}',
-          code: error.response?.statusCode.toString(),
-        );
-      }
-      throw UploadException(message: '업로드 실패: $error');
-    });
+    );
+
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options) {
+          print('REQUEST: ${options.method} ${options.path}');
+          return options;
+        },
+        onResponse: (response) {
+          print('RESPONSE: ${response.statusCode}');
+          return response;
+        },
+        onError: (error) {
+          print('ERROR: ${error.message}');
+          return error;
+        },
+      ),
+    );
   }
+
+  Dio get dio => _dio;
 }
 </FILE>
 
-<FILE path="data/sources/image_upload_data_source.dart">
+<FILE path="lib/data/remote/services/camera_service.dart">
+import 'package:camera/camera.dart';
 import 'package:dio/dio.dart';
-import 'package:image_compressor/image_compressor.dart';
-import 'dart:io';
-import 'package:async/async.dart';
+import 'package:path/path.dart';
 
-class ImageUploadDataSource {
-  final Dio _dio;
-  final ThrottleNetworkService _throttleService;
-
-  ImageUploadDataSource(this._dio, this._throttleService);
-
-  Future<UploadResult> uploadImage(File image, String token) async {
-    try {
-      final compressedImage = await compressImage(image);
-      
-      return await _throttleService.uploadWithThrottle(
-        "/upload/image",
-        compressedImage,
-        token,
-      );
-    } catch (e) {
-      if (e is UploadException) {
-        throw e;
-      }
-      throw UploadException(message: '업로드 실패: $e');
-    }
-  }
-
-  Future<File> compressImage(File image) async {
-    final result = await ImageCompressor.compress(
-      image,
-      quality: 85,
-      maxWidth: 1920,
-      maxHeight: 1080,
+class CameraService {
+  Future<XFile> captureImage() async {
+    final camera = Camera(
+      resolutionPreset: ResolutionPreset.high,
+      imageFormat: ImageFormat.jpeg,
+      imageQuality: 85,
     );
-    return File(result.path);
+
+    final file = await camera.takePicture();
+    return file;
+  }
+
+  Future<void> uploadImage(XFile imageFile) async {
+    final dio = DioClient().dio;
+
+    await dio.post(
+      '/upload',
+      data: imageFile.openRead(),
+      options: Options(
+        headers: {
+          'Content-Type': 'image/jpeg',
+        },
+      ),
+    );
   }
 }
 </FILE>
 
-<FILE path="domain/usecases/throttle_network_usecase.dart">
-import 'package:async/async.dart';
+<FILE path="lib/data/repositories/image_repository.dart">
+import 'package:dio/dio.dart';
+import 'package:dio/dio.dart' as dio;
 
-abstract class ThrottleNetworkUseCase {
-  Future<UploadResult> execute(File image, String token, CancellationToken cancelToken);
-}
+class ImageRepository {
+  final DioClient _dioClient;
 
-class ThrottleNetworkUseCaseImpl implements ThrottleNetworkUseCase {
-  final ImageUploadDataSource _dataSource;
+  ImageRepository(this._dioClient);
 
-  ThrottleNetworkUseCaseImpl(this._dataSource);
+  Future<void> uploadImage(XFile imageFile) async {
+    final dio = _dioClient.dio;
+    const maxRetries = 3;
+    var attempt = 0;
 
-  @override
-  Future<UploadResult> execute(File image, String token, CancellationToken cancelToken) async {
-    try {
-      return await _dataSource.uploadImage(image, token);
-    } catch (e) {
-      if (e is UploadException) {
-        throw e;
-      }
-      throw UploadException(message: '업로드 실패: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="presentation/viewmodels/image_upload_viewmodel.dart">
-import 'package:rxdart/rxdart.dart';
-import 'package:async/async.dart';
-
-class ImageUploadViewModel extends ViewModel {
-  final ThrottleNetworkUseCase _useCase;
-
-  ImageUploadViewModel(this._useCase);
-
-  final _uploadProgress = BehaviorSubject<double>.seeded(0.0);
-  final _uploadResult = PublishSubject<UploadResult>();
-  final _cancelToken = CancellationToken();
-
-  void uploadImage(File image, String token) {
-    _useCase.execute(image, token, _cancelToken).asStream().listen(
-      (result) {
-        _uploadResult.add(result);
-      },
-      onError: (error) {
-        if (error is UploadException) {
-          _uploadResult.addError(error);
+    while (attempt < maxRetries) {
+      try {
+        await dio.post(
+          '/upload',
+          data: imageFile.openRead(),
+          options: Options(
+            headers: {
+              'Content-Type': 'image/jpeg',
+            },
+          ),
+        );
+        break;
+      } on DioError catch (error) {
+        if (error.type == DioErrorType.connectTimeout ||
+            error.type == DioErrorType.receiveTimeout) {
+          if (attempt >= maxRetries) rethrow;
+          attempt++;
+          await Future.delayed(const Duration(milliseconds: 500));
         } else {
-          _uploadResult.addError(
-            UploadException(message: '업로드 실패: $error'),
-          );
+          rethrow;
         }
-      },
-    );
+      }
+    }
   }
-
-  void cancelUpload() {
-    _cancelToken.cancel();
-    _uploadResult.addError(
-      UploadException(message: '업로드가 취소되었습니다.'),
-    );
-  }
-
-  Stream<double> get progress => _uploadProgress.stream;
-
-  Stream<UploadResult> get result => _uploadResult.stream;
 }
 </FILE>
 
-<FILE path="fastapi/server/main.py">
-from fastapi import FastAPI, File, UploadFile, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
+<FILE path="server/fast_api_server.py">
+from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from datetime import datetime, timedelta
-from typing import Optional
-import jwt
+import uvicorn
 
 app = FastAPI()
 
@@ -183,58 +123,15 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-class Token(BaseModel):
-    access_token: str
-    token_type: str
-
-class User(BaseModel):
-    username: str
-    full_name: Optional[str] = None
-
-class UserInDB(User):
-    disabled: bool = False
-
-SECRET_KEY = "your-secret-key-here"
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
-
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
-
-def get_current_user(token: str = Depends(oauth2_scheme)):
+@app.post("/upload")
+async def upload_image(image: UploadFile = File(...)):
     try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        user = User(username=payload.get("sub"))
-        return user
+        contents = await image.file.read()
+        # Process the image here
+        return {"filename": image.filename}
     except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Could not validate credentials",
-        )
+        raise HTTPException(status_code=500, detail=str(e))
 
-@app.post("/token", response_model=Token)
-async def login(form_data: OAuth2PasswordRequestForm = Depends()):
-    user = User(username=form_data.username)
-    access_token_expires = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-    access_token = jwt.encode(
-        {"user": user.username, "exp": access_token_expires},
-        SECRET_KEY,
-        algorithm=ALGORITHM,
-    )
-    return {"access_token": access_token, "token_type": "bearer"}
-
-@app.post("/upload/image")
-async def upload_image(
-    file: UploadFile = File(...),
-    current_user: User = Depends(get_current_user),
-):
-    try:
-        contents = await file.file.read()
-        filename = file.filename
-        # Implement actual file storage logic here
-        return {"filename": filename}
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=str(e),
-        )
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8000)
 </FILE>

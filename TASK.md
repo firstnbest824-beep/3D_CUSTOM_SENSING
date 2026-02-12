@@ -143,8 +143,8 @@ graph LR
 
 #### Iteration 51-60: Integration Testing
 - [x] **51-53**: Connect Android client to live server.
-- [/] **54-57**: End-to-end latency profiling (camera capture → response).
-- [ ] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
+- [x] **54-57**: End-to-end latency profiling (camera capture → response).
+- [/] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 
 #### Iteration 61-70: GPU Load Balancing
 - [ ] **61-63**: Implement model replication on RTX 5080.
