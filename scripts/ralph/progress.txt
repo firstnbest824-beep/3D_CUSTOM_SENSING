@@ -1898,3 +1898,34 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
   -새로운 파일이 생성되었습니다.
   - 현재 내용이 없습니다.
 ---
+### Diff 요약 (한글):
+以下은 Git Diff 내용을 분석한 요약입니다:
+
+* **DioClient.dart**
+  - 새로운 파일 생성
+  - Dio 클라이언트 설정:
+    - 기본 URL: 'http://your-fastapi-server:8000'
+    - 커넥트 타임아웃: 5000ms
+    - 리시브 타임아웃: 5000ms
+    - 최대 커넥트 시도 횟수: 3
+    - 헤더 설정: Connection='keep-alive'
+  - 인터셉터 추가:
+    - 요청 시 로그 출력
+    - 응답 시 로그 출력
+    - 에러 시 로그 출력
+
+* **ImageProcessingViewModel.dart**
+  - 새로운 파일 생성
+  - 이미지 처리 관련 기능 구현:
+    - 이미지 큐 관리
+    - 이미지 처리 상태 관리
+    - processImages() 함수: 이미지 큐를 순회하며 업로드
+    - uploadImage() 함수: 이미지 압축 후 서버에 업로드
+    - Isolate 사용하여 백그라운드 처리
+
+* **Jenkinsfile**
+  - 새로운 파일 생성
+  - Jenkins 파이프라인 설정:
+    - Build 단계: Flutter 빌드 명령어 실행
+    - Test 단계: 현재 내용 미완성(오류 가능)
+---
