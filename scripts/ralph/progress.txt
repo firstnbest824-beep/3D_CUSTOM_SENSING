@@ -1747,3 +1747,23 @@ class ImageCapture {
 ### Diff 요약 (한글):
 ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
 ---
+### Diff 요약 (한글):
+- `.planning/phase-2-session-volume-estimation/CONTEXT.md` 파일이 새로 생성되었습니다.
+  - **개요**: 청소 전(Before)과 청소 후(After) 이미지를 비교하여 쓰레기 부피를 더 정확하게 측정하는 기능 구현
+  - **시나리오**:
+    - 사용자가 청소 전 이미지를 촬영하여 서버에 전송
+    - 청소 후 동일한 세션 ID로 이미지를 촬영
+    - 서버에서 Before/After 뎁스맵을 비교하여 쓰레기 부피 계산
+  - **핵심 요구사항**:
+    - 세션별 뎁스맵 저장 (Session Persistence)
+    - 두 뎁스맵의 차이(Delta) 기반 부피 계산 (Comparison Engine)
+    - REST API:
+      - `POST /api/v1/sessions`: 세션 생성 및 Before 이미지 수신
+      - `POST /api/v1/sessions/{session_id}/estimate`: After 이미지 수신 및 부피 추정 결과 반환
+  - **기술 스택**:
+    - FastAPI: 세션 관리 및 이미지 수신
+    - NumPy: 뎁스맵 행렬 연산
+    - MiDaS (torch): RTX 5090 기반 뎁스 추정
+
+- `.planning/phase-2-session-volume-estimation/UAT.md` 파일이 새로 생성되었습니다.
+---

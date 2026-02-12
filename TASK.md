@@ -132,8 +132,8 @@ graph LR
 - [x] **42-44**: Depth-to-volume conversion (camera calibration + geometric calculations).
 
 #### Iteration 45-50: Session-based Comparison (Scenario B)
-- [/] **45-46**: Implement `POST /api/v1/sessions` (Before/After session storage).
-- [ ] **47-48**: Implement comparison logic in `volume_service.py` (Before vs After delta).
+- [x] **45-46**: Implement `POST /api/v1/sessions` (Before/After session storage).
+- [/] **47-48**: Implement comparison logic in `volume_service.py` (Before vs After delta).
 - [ ] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
 
 ---
