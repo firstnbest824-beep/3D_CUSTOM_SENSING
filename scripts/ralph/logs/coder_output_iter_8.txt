@@ -1,113 +1,258 @@
-<FILE path="domain/entities/frame_throughput_entity.dart">
-class FrameThroughputEntity {
-  final double framesPerSecond;
-  final String networkCondition;
-  final DateTime timestamp;
+<FILE path="features/camera/data/datasources/camera_datasource.dart">
+import 'package:camera/camera.dart';
+import 'package:image/image.dart' as img;
+import 'dart:typed_data';
+import 'package:stream/stream.dart';
 
-  FrameThroughputEntity({
-    required this.framesPerSecond,
-    required this.networkCondition,
-    required this.timestamp,
+class CameraDataSource {
+  Future<ByteStream> captureHighResolutionImage() async {
+    final camera = await _getCamera();
+    final image = await camera.takePicture();
+    
+    // Set JPEG quality to 85%
+    final jpeg = img.JpegEncoder.withQuality(85);
+    final encodedImage = jpeg.encodeImage(image);
+    
+    // Convert to ByteStream
+    final byteStream = ByteStream(encodedImage.toList());
+    
+    return byteStream;
+  }
+
+  // Helper method to get camera instance
+  Future<Camera> _getCamera() async {
+    final cameras = await availableCameras();
+    final camera = cameras.first;
+    return camera;
+  }
+}
+</FILE>
+
+<FILE path="features/camera/data/datasources/network_datasource.dart">
+import 'package:dio/dio.dart';
+import 'package:stream/stream.dart';
+
+class NetworkDataSource {
+  final Dio _dio = Dio();
+  
+  NetworkDataSource() {
+    _dio.options.baseUrl = 'https://your-api-endpoint.com';
+    _dio.options.connectTimeout = 500; // 500ms timeout
+    _dio.interceptors.add(LoggingInterceptor());
+  }
+
+  Future<void> uploadImageStream(ByteStream byteStream) async {
+    final response = await _dio.post(
+      '/upload',
+      data: byteStream,
+      options: Options(
+        headers: {
+          'Content-Type': 'image/jpeg',
+        },
+      ),
+    );
+    
+    if (response.statusCode != 200) {
+      throw Exception('Server responded with ${response.statusCode}');
+    }
+  }
+}
+
+class LoggingInterceptor with Interceptor {
+  @override
+  void onRequest(RequestOptions options) {
+    print('REQUEST: ${options.method} ${options.path}');
+  }
+
+  @override
+  void onResponse(Response response) {
+    print('RESPONSE: ${response.statusCode} ${response.data}');
+  }
+}
+</FILE>
+
+<FILE path="features/camera/data/repositories/camera_repository.dart">
+import 'package:your_app/features/camera/data/datasources/camera_datasource.dart';
+import 'package:your_app/features/camera/data/datasources/network_datasource.dart';
+import 'package:your_app/core/error_handling/error_handler.dart';
+
+class CameraRepository {
+  final CameraDataSource _cameraDataSource;
+  final NetworkDataSource _networkDataSource;
+
+  CameraRepository(this._cameraDataSource, this._networkDataSource);
+
+  Future<void> uploadImage() async {
+    try {
+      final byteStream = await _cameraDataSource.captureHighResolutionImage();
+      await _networkDataSource.uploadImageStream(byteStream);
+    } on CameraException catch (e) {
+      ErrorHandler.handleCameraError(e);
+    } on DioError catch (e) {
+      ErrorHandler.handleNetworkError(e);
+    }
+  }
+}
+</FILE>
+
+<FILE path="core/error_handling/error_handler.dart">
+class ErrorHandler {
+  static void handleCameraError(CameraException e) {
+    if (e is CameraAccessDeniedException) {
+      _showUserMessage('Camera permission denied');
+    } else if (e is CameraDeviceNotFoundException) {
+      _showUserMessage('Camera not found');
+    } else {
+      _showUserMessage('Failed to access camera');
+    }
+  }
+
+  static void handleNetworkError(DioError e) {
+    if (e.type == DioErrorType.connectTimeout) {
+      _showUserMessage('Connection timed out');
+    } else if (e.response != null) {
+      _showUserMessage('Server responded with ${e.response.statusCode}');
+    } else {
+      _showUserMessage('Failed to connect to server');
+    }
+  }
+
+  static void _showUserMessage(String message) {
+    // Implement your snack bar or alert dialog here
+    print('ERROR MESSAGE: $message');
+  }
+}
+</FILE>
+
+<FILE path="core/logging/logger.dart">
+import 'package:logger/logger.dart';
+
+class Logger {
+  static final _logger = Logger(
+    printer: PrettyPrinter(
+      methodCount: 2, // Number of method calls to be displayed
+      errorMethodCount: 8, // Number of method calls if stack trace is needed
+    ),
+  );
+
+  static void logEvent(String event) {
+    _logger.i('Event: $event');
+  }
+
+  static void logNetworkRequest(String method, String path) {
+    _logger.i('REQUEST: $method $path');
+  }
+
+  static void logNetworkResponse(int statusCode, dynamic data) {
+    _logger.i('RESPONSE: $statusCode $data');
+  }
+
+  static void logError(dynamic error, StackTrace? stackTrace) {
+    _logger.e('Error occurred', error, stackTrace);
+  }
+
+  static void logPerformance(String metric, dynamic value) {
+    _logger.i('PERFORMANCE: $metric $value');
+  }
+}
+</FILE>
+
+<FILE path="features/camera/data/datasources/camera_datasource_test.dart">
+import 'package:test/test.dart';
+import 'package:your_app/features/camera/data/datasources/camera_datasource.dart';
+
+void main() {
+  group('CameraDataSource', () {
+    test('captureHighResolutionImage', () async {
+      final dataSource = CameraDataSource();
+      final byteStream = await dataSource.captureHighResolutionImage();
+      
+      expect(byteStream, isNotNull);
+      expect(byteStream.length, isPositive);
+    });
+
+    test('invalid camera instance', () async {
+      // Simulate camera initialization failure
+      expect(() async => await CameraDataSource()._getCamera(),
+         throwsA(isA<CameraException>()));
+    });
   });
 }
 </FILE>
 
-<FILE path="domain/usecases/measure_throughput_usecase.dart">
-class MeasureThroughputUseCase {
-  final ThroughputRepository _repository;
+<FILE path="core/utils/image_processor.dart">
+import 'dart:isolate';
+import 'dart:typed_data';
 
-  MeasureThroughputUseCase(this._repository);
+class ImageProcessor {
+  static Future<ByteStream> processImage(ByteStream byteStream) async {
+    final receivePort = ReceivePort();
+    Isolate isolate = await Isolate.spawn(
+      _processImageInBackground,
+      receivePort.sendPort,
+    );
 
-  Stream<double> measureThroughput(String networkCondition) async* {
-    // Implement logic to measure frames/sec
-    // and yield the result
+    final sendPort = await receivePort.first;
+    final resultPort = ReceivePort();
+    sendPort.send(byteStream, resultPort.sendPort);
+
+    final processedImage = await resultPort.first;
+    
+    return processedImage;
+  }
+
+  static void _processImageInBackground(SendPort sendPort) {
+    final receivePort = ReceivePort();
+    receivePort.listen((message) {
+      final byteStream = message[0] as ByteStream;
+      final sendPort = message[1] as SendPort;
+      
+      // Process image here
+      final processedImage = _compressImage(byteStream);
+      
+      sendPort.send(processedImage);
+    });
+  }
+
+  static ByteStream _compressImage(ByteStream byteStream) {
+    // Implement your compression logic here
+    return byteStream;
   }
 }
 </FILE>
 
-<FILE path="domain/repositories/throughput_repository.dart">
-abstract class ThroughputRepository {
-  Future<void> saveThroughput(FrameThroughputEntity entity);
-  Future<List<FrameThroughputEntity>> getThroughputData();
-}
+<FILE path="features/camera/presentation/camera_view_model.dart">
+import 'package:flutter/material.dart';
+import 'package:your_app/core/error_handling/error_handler.dart';
+import 'package:your_app/features/camera/data/repositories/camera_repository.dart';
 
-class ThroughputRepositoryImpl implements ThroughputRepository {
-  final ThroughputRemoteDataSource _remoteDataSource;
-  final ThroughputLocalDataSource _localDataSource;
+class CameraViewModel with ChangeNotifier {
+  final CameraRepository _repository;
+  bool _isLoading = false;
 
-  ThroughputRepositoryImpl(this._remoteDataSource, this._localDataSource);
+  CameraViewModel(this._repository);
 
-  @override
-  Future<void> saveThroughput(FrameThroughputEntity entity) async {
-    // Implement logic to save throughput data
+  Future<void> captureAndUploadImage() async {
+    _isLoading = true;
+    notifyListeners();
+
+    try {
+      await _repository.uploadImage();
+      _showSnackBar('Image uploaded successfully');
+    } on Exception catch (e) {
+      ErrorHandler.handleCameraError(e);
+      _showSnackBar('Failed to upload image');
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
   }
 
-  @override
-  Future<List<FrameThroughputEntity>> getThroughputData() async {
-    // Implement logic to get throughput data
-  }
-}
-</FILE>
-
-<FILE path="data/datasources/remote/throughput_remote_datasource.dart">
-class ThroughputRemoteDataSource {
-  final Dio _dio;
-
-  ThroughputRemoteDataSource(this._dio);
-
-  Future<void> sendThroughputData(FrameThroughputEntity entity) async {
-    // Implement Dio post request
-  }
-}
-</FILE>
-
-<FILE path="data/datasources/local/throughput_local_datasource.dart">
-class ThroughputLocalDataSource {
-  Future<void> cacheThroughputData(FrameThroughputEntity entity) async {
-    // Implement logic to cache throughput data locally
-  }
-}
-</FILE>
-
-<FILE path="presentation/providers/throughput_provider.dart">
-class ThroughputProvider with ChangeNotifier {
-  double? _framesPerSecond;
-  String? _networkCondition;
-
-  double? get framesPerSecond => _framesPerSecond;
-  String? get networkCondition => _networkCondition;
-
-  final MeasureThroughputUseCase _useCase;
-
-  ThroughputProvider(this._useCase);
-
-  Future<void> startMeasurement(String networkCondition) async {
-    // Implement measurement start logic
+  void _showSnackBar(String message) {
+    // Implement your snack bar here
+    print('SNACK BAR: $message');
   }
 
-  Future<void> stopMeasurement() async {
-    // Implement measurement stop logic
-  }
-}
-</FILE>
-
-<FILE path="lib/native_camera_view.dart">
-class NativeCameraView extends StatefulWidget {
-  // Implement frame capture logic
-  // Convert frames to JPEG and measure throughput
-}
-</FILE>
-
-<FILE path="lib/main.dart">
-void main() {
-  // Initialize necessary services and providers
-  final dio = Dio();
-  final remoteDataSource = ThroughputRemoteDataSource(dio);
-  final localDataSource = ThroughputLocalDataSource();
-  final repository = ThroughputRepositoryImpl(remoteDataSource, localDataSource);
-  final useCase = MeasureThroughputUseCase(repository);
-  final provider = ThroughputProvider(useCase);
-
-  // Add provider to the app
+  bool get isLoading => _isLoading;
 }
 </FILE>

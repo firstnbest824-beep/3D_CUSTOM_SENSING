@@ -153,8 +153,8 @@ graph LR
 
 #### Iteration 71-75: Optimization Sprint
 - [x] **71-72**: Profile GPU memory usage and optimize batch processing.
-- [/] **73-74**: Implement frame downsampling for low-bandwidth scenarios (960x540 JPEG).
-- [ ] **75**: **Ralph Review**: Production readiness and scaling strategy.
+- [x] **73-74**: Implement frame downsampling for low-bandwidth scenarios (960x540 JPEG).
+- [/] **75**: **Ralph Review**: Production readiness and scaling strategy.
 
 ---
 
