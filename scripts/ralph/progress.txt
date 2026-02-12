@@ -1960,3 +1960,19 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
 
 이번 변경 사항은 주로 태스크 관리와 새로운 기능 구현에 집중된 것으로 보입니다.
 ---
+### Diff 요약 (한글):
+- **TASK.md**  
+  - 태스크 73-74: "프레임 다운샘플링 구현"이 완료됨.  
+  - 태스크 75: "Ralph Review"進行中 (생산 준비 및 확장 전략).  
+
+- **core/error_handling/error_handler.dart**  
+  - 신규 파일 추가: `ErrorHandler` 클래스 생성.  
+    - 카메라 오류 처리 메소드 (`handleCameraError`) 추가.  
+    - 네트워크 오류 처리 메소드 (`handleNetworkError`) 추가.  
+    - 사용자 메시지 표시를 위한 `_showUserMessage` 메소드 추가.  
+
+- **core/logging/logger.dart**  
+  - 신규 파일 추가: `Logger` 클래스 생성.  
+  - `logger` 패키지의 `PrettyPrinter`를 사용한 로깅 설정.  
+  - 로그 출력 시 메소드 호출 경로를 2단계 표시할 수 있도록 설정.
+---

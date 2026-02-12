@@ -154,7 +154,7 @@ graph LR
 #### Iteration 71-75: Optimization Sprint
 - [x] **71-72**: Profile GPU memory usage and optimize batch processing.
 - [x] **73-74**: Implement frame downsampling for low-bandwidth scenarios (960x540 JPEG).
-- [/] **75**: **Ralph Review**: Production readiness and scaling strategy.
+- [x] **75**: **Ralph Review**: Production readiness and scaling strategy.
 
 ---
 
@@ -162,7 +162,7 @@ graph LR
 **Goal**: 대규모 확장 및 고급 기능 구현
 
 #### Iteration 76-85: Database Integration
-- [ ] **76-78**: Setup PostgreSQL for session logging (timestamp, volume, blockage %).
+- [/] **76-78**: Setup PostgreSQL for session logging (timestamp, volume, blockage %).
 - [ ] **79-81**: Implement historical data API for trend analysis.
 - [ ] **82-85**: Add user authentication (JWT) for multi-tenant support.
 

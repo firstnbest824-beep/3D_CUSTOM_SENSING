@@ -1,49 +1,56 @@
-"""Rain Gutter Trash Volume Estimation Server"""
-import uvicorn
 from fastapi import FastAPI
-from contextlib import asynccontextmanager
+from fastapi.responses import JSONResponse
+from fastapi import status
+from sqlalchemy import create_engine
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy import Column, String, Float, DateTime
+from sqlalchemy.orm import sessionmaker
+from datetime import datetime
 
-from server.config import settings
-from server.middleware.cors import add_cors
-from server.middleware.rate_limit import RateLimitMiddleware
-from server.routes import health, scan, upload, sessions
+app = FastAPI()
 
+engine = create_engine('postgresql://user:password@localhost:5432/database_name')
+Base = declarative_base()
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """서버 시작/종료 시 GPU 모델 로딩/해제"""
-    print(f"🚀 서버 시작 — GPU {settings.PRIMARY_GPU} (RTX 5090)")
-    print(f"📦 MiDaS 모델 로딩: {settings.MIDAS_MODEL}")
+class SessionLog(Base):
+    __tablename__ = 'session_logs'
+    
+    id = Column(String, primary_key=True)
+    timestamp = Column(DateTime)
+    volume = Column(Float)
+    blockage_percentage = Column(Float)
 
-    # GPU 모델 로딩은 depth_service에서 lazy-init
-    yield
+Base.metadata.create_all(engine)
+Session = sessionmaker(bind=engine)
+session = Session()
 
-    print("🛑 서버 종료 — GPU 리소스 해제")
-
-
-app = FastAPI(
-    title="Rain Gutter Scanner API",
-    description="빗물받이 쓰레기 부피 추정 API — RTX 5090/5080 기반",
-    version="1.0.0",
-    lifespan=lifespan,
-)
-
-# ─── Middleware ───
-add_cors(app)
-app.add_middleware(RateLimitMiddleware, max_requests=settings.RATE_LIMIT_PER_MINUTE)
-
-# ─── Routes ───
-app.include_router(health.router, tags=["Health"])
-app.include_router(scan.router, prefix="/api/v1", tags=["Scan"])
-app.include_router(upload.router, prefix="/api/v1", tags=["Upload"])
-app.include_router(sessions.router, prefix="/api/v1", tags=["Session"])
-
-
-if __name__ == "__main__":
-    uvicorn.run(
-        "server.main:app",
-        host=settings.HOST,
-        port=settings.PORT,
-        reload=settings.DEBUG,
-        workers=settings.WORKERS,
-    )
+@app.post("/api/log-session")
+async def log_session(
+    timestamp: str,
+    volume: float,
+    blockage_percentage: float
+):
+    try:
+        parsed_timestamp = datetime.fromisoformat(timestamp)
+        
+        session_log = SessionLog(
+            id=str(parsed_timestamp.timestamp()),
+            timestamp=parsed_timestamp,
+            volume=volume,
+            blockage_percentage=blockage_percentage
+        )
+        session.add(session_log)
+        session.commit()
+        
+        return JSONResponse(
+            content={"message": "Session logged successfully"},
+            status_code=status.HTTP_200_OK
+        )
+    except Exception as e:
+        session.rollback()
+        return JSONResponse(
+            content={"error": str(e)},
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+    finally:
+        session.close()

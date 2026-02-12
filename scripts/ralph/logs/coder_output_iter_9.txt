@@ -1,355 +1,136 @@
-<FILE path="lib/entities/PhotoEntity.dart">
-class PhotoEntity {
-  final int width;
-  final int height;
-  final int quality;
-  final Uint8List data;
+<FILE path="lib/domain/entities/session_log.dart">
+class SessionLog {
+  final String timestamp;
+  final double volume;
+  final double blockagePercentage;
 
-  PhotoEntity({
-    required this.width,
-    required this.height,
-    required this.quality,
-    required this.data,
+  SessionLog({
+    required this.timestamp,
+    required this.volume,
+    required this.blockagePercentage,
   });
-
-  Map<String, dynamic> toJson() {
-    return {
-      'width': width,
-      'height': height,
-      'quality': quality,
-      'data': data,
-    };
-  }
-
-  factory PhotoEntity.fromJson(Map<String, dynamic> json) {
-    return PhotoEntity(
-      width: json['width'],
-      height: json['height'],
-      quality: json['quality'],
-      data: json['data'].cast<Uint8List>(),
-    );
-  }
 }
 </FILE>
 
-<FILE path="lib/use_cases/CapturePhotoUseCase.dart">
-import 'package:your_app/entities/PhotoEntity.dart';
-import 'package:your_app/repositories/PhotoRepository.dart';
-
-class CapturePhotoUseCase {
-  final PhotoRepository _repository;
-
-  CapturePhotoUseCase(this._repository);
-
-  Future<PhotoEntity> capturePhoto() async {
-    try {
-      final photo = await _repository.fetchPhoto();
-      return photo;
-    } catch (e) {
-      throw Exception('Failed to capture photo: $e');
-    }
-  }
+<FILE path="lib/domain/repositories/session_log_repository.dart">
+abstract class SessionLogRepository {
+  Future<void> logSession(SessionLog sessionLog);
 }
 </FILE>
 
-<FILE path="lib/interface_adapters/repositories/PhotoRepository.dart">
-import 'package:your_app/entities/PhotoEntity.dart';
-
-abstract class PhotoRepository {
-  Future<PhotoEntity> fetchPhoto();
-}
-</FILE>
-
-<FILE path="lib/interface_adapters/repositories/PhotoRepositoryImpl.dart">
-import 'package:your_app/entities/PhotoEntity.dart';
-import 'package:your_app/interface_adapters/data_sources/PhotoLocalDataSource.dart';
-import 'package:your_app/interface_adapters/data_sources/PhotoRemoteDataSource.dart';
-
-class PhotoRepositoryImpl implements PhotoRepository {
-  final PhotoLocalDataSource _localDataSource;
-  final PhotoRemoteDataSource _remoteDataSource;
-
-  PhotoRepositoryImpl(this._localDataSource, this._remoteDataSource);
-
-  @override
-  Future<PhotoEntity> fetchPhoto() async {
-    try {
-      final cachedPhoto = await _localDataSource.getPhoto();
-      if (cachedPhoto != null) {
-        return cachedPhoto;
-      }
-      final remotePhoto = await _remoteDataSource.getPhoto();
-      await _localDataSource.savePhoto(remotePhoto);
-      return remotePhoto;
-    } catch (e) {
-      throw Exception('Failed to fetch photo: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/interface_adapters/data_sources/PhotoLocalDataSource.dart">
-import 'package:your_app/entities/PhotoEntity.dart';
-
-class PhotoLocalDataSource {
-  Future<void> savePhoto(PhotoEntity photo) async {
-    try {
-      // Implement local storage logic
-    } catch (e) {
-      throw Exception('Failed to save photo: $e');
-    }
-  }
-
-  Future<PhotoEntity?> getPhoto() async {
-    try {
-      // Implement local retrieval logic
-      return null;
-    } catch (e) {
-      throw Exception('Failed to get photo: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/interface_adapters/data_sources/PhotoRemoteDataSource.dart">
-import 'package:your_app/entities/PhotoEntity.dart';
-import 'package:your_app/frameworks_drivers/DioHelper.dart';
-
-class PhotoRemoteDataSource {
-  final DioHelper _dio;
-
-  PhotoRemoteDataSource(this._dio);
-
-  Future<PhotoEntity> getPhoto() async {
-    try {
-      final response = await _dio.get('/photo');
-      return PhotoEntity.fromJson(response.data);
-    } catch (e) {
-      throw Exception('Failed to get remote photo: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/frameworks_drivers/CameraManager.dart">
-class CameraManager {
-  Future<Uint8List> capturePhoto() async {
-    try {
-      // Implement camera capture logic
-      return Uint8List(0);
-    } catch (e) {
-      throw Exception('Failed to capture photo: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/frameworks_drivers/PhotoProcessor.dart">
-class PhotoProcessor {
-  Future<Uint8List> processPhoto(Uint8List data) async {
-    try {
-      // Implement photo processing logic
-      return data;
-    } catch (e) {
-      throw Exception('Failed to process photo: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/frameworks_drivers/DioHelper.dart">
+<FILE path="lib/domain/repositories/session_log_repository_impl.dart">
 import 'package:dio/dio.dart';
+import '../session_log_repository.dart';
 
-class DioHelper {
+class SessionLogRepositoryImpl implements SessionLogRepository {
   final Dio _dio;
 
-  DioHelper(this._dio) {
-    _dio.options.baseUrl = 'https://your-server.com/api/';
-    _dio.options.connectTimeout = 500;
-    _dio.options.receiveTimeout = 500;
-  }
-
-  Future<Response> get(String path) async {
-    try {
-      final response = await _dio.get(path);
-      return response;
-    } catch (e) {
-      throw Exception('Network error: $e');
-    }
-  }
-
-  Future<Response> post(String path, dynamic data) async {
-    try {
-      final response = await _dio.post(path, data: data);
-      return response;
-    } catch (e) {
-      throw Exception('Network error: $e');
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/presentation/PhotoViewModel.dart">
-import 'package:your_app/use_cases/CapturePhotoUseCase.dart';
-import 'package:your_app/entities/PhotoEntity.dart';
-
-class PhotoViewModel with ChangeNotifier {
-  final CapturePhotoUseCase _useCase;
-  PhotoEntity? _capturedPhoto;
-  bool _isLoading = false;
-
-  PhotoViewModel(this._useCase);
-
-  PhotoEntity? get capturedPhoto => _capturedPhoto;
-
-  bool get isLoading => _isLoading;
-
-  Future<void> capturePhoto() async {
-    _isLoading = true;
-    notifyListeners();
-    try {
-      final photo = await _useCase.capturePhoto();
-      _capturedPhoto = photo;
-      notifyListeners();
-    } catch (e) {
-      // Handle error
-      notifyListeners();
-    } finally {
-      _isLoading = false;
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/presentation/PhotoView.dart">
-import 'package:flutter/material.dart';
-import 'package:your_app/presentation/PhotoViewModel.dart';
-
-class PhotoView extends StatelessWidget {
-  final PhotoViewModel _viewModel;
-
-  const PhotoView(this._viewModel);
+  SessionLogRepositoryImpl(this._dio);
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (_viewModel.capturedPhoto != null)
-              Image.memory(
-                _viewModel.capturedPhoto!.data.buffer.asUint8List(),
-                width: 300,
-                height: 300,
-              ),
-            const SizedBox(height: 20),
-            ElevatedButton(
-              onPressed: () async {
-                await _viewModel.capturePhoto();
-              },
-              child: const Text('Capture Photo'),
-            ),
-            if (_viewModel.isLoading)
-              const CircularProgressIndicator(),
-          ],
-        ),
-      ),
-    );
+  Future<void> logSession(SessionLog sessionLog) async {
+    try {
+      await _dio.post(
+        '/api/log-session',
+        data: {
+          'timestamp': sessionLog.timestamp,
+          'volume': sessionLog.volume,
+          'blockage_percentage': sessionLog.blockagePercentage,
+        },
+      );
+    } catch (e) {
+      throw Exception('Session logging failed: $e');
+    }
   }
 }
 </FILE>
 
-<FILE path="lib/dependencies.dart">
-export 'frameworks_drivers/DioHelper.dart';
-export 'interface_adapters/repositories/PhotoRepositoryImpl.dart';
-export 'interface_adapters/data_sources/PhotoLocalDataSource.dart';
-export 'interface_adapters/data_sources/PhotoRemoteDataSource.dart';
-export 'use_cases/CapturePhotoUseCase.dart';
-export 'presentation/PhotoViewModel.dart';
-</FILE>
+<FILE path="lib/domain/usecases/log_session.dart">
+import '../repositories/session_log_repository.dart';
 
-<FILE path="test/repositories/PhotoRepositoryTest.dart">
-import 'package:test/test.dart';
-import 'package:your_app/interface_adapters/repositories/PhotoRepository.dart';
-import 'package:your_app/interface_adapters/data_sources/PhotoLocalDataSource.dart';
-import 'package:your_app/interface_adapters/data_sources/PhotoRemoteDataSource.dart';
+class LogSession {
+  final SessionLogRepository _sessionLogRepository;
 
-void main() {
-  late PhotoRepository _repository;
-  late PhotoLocalDataSource _localDataSource;
-  late PhotoRemoteDataSource _remoteDataSource;
+  LogSession(this._sessionLogRepository);
 
-  setUp(() {
-    _localDataSource = PhotoLocalDataSource();
-    _remoteDataSource = PhotoRemoteDataSource(DioHelper(Dio()));
-    _repository = PhotoRepositoryImpl(_localDataSource, _remoteDataSource);
-  });
-
-  test('should fetch photo from repository', () async {
-    // Arrange
-    final mockPhoto = PhotoEntity(
-      width: 1920,
-      height: 1080,
-      quality: 85,
-      data: Uint8List(0),
-    );
-
-    // Act
-    final result = await _repository.fetchPhoto();
-
-    // Assert
-    expect(result, mockPhoto);
-  });
+  Future<void> call(SessionLog sessionLog) async {
+    await _sessionLogRepository.logSession(sessionLog);
+  }
 }
 </FILE>
 
-<FILE path="test/use_cases/CapturePhotoUseCaseTest.dart">
-import 'package:test/test.dart';
-import 'package:your_app/use_cases/CapturePhotoUseCase.dart';
-import 'package:your_app/repositories/PhotoRepository.dart';
+<FILE path="server/main.py">
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi import status
+from sqlalchemy import create_engine
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy import Column, String, Float, DateTime
+from sqlalchemy.orm import sessionmaker
+from datetime import datetime
 
-void main() {
-  late CapturePhotoUseCase _useCase;
-  late PhotoRepository _repository;
+app = FastAPI()
 
-  setUp(() {
-    _repository = PhotoRepositoryImpl(
-      PhotoLocalDataSource(),
-      PhotoRemoteDataSource(DioHelper(Dio())),
-    );
-    _useCase = CapturePhotoUseCase(_repository);
-  });
+engine = create_engine('postgresql://user:password@localhost:5432/database_name')
+Base = declarative_base()
 
-  test('should capture photo', () async {
-    // Arrange
-    final mockPhoto = PhotoEntity(
-      width: 1920,
-      height: 1080,
-      quality: 85,
-      data: Uint8List(0),
-    );
+class SessionLog(Base):
+    __tablename__ = 'session_logs'
+    
+    id = Column(String, primary_key=True)
+    timestamp = Column(DateTime)
+    volume = Column(Float)
+    blockage_percentage = Column(Float)
 
-    // Act
-    final result = await _useCase.capturePhoto();
+Base.metadata.create_all(engine)
+Session = sessionmaker(bind=engine)
+session = Session()
 
-    // Assert
-    expect(result, mockPhoto);
-  });
-}
+@app.post("/api/log-session")
+async def log_session(
+    timestamp: str,
+    volume: float,
+    blockage_percentage: float
+):
+    try:
+        parsed_timestamp = datetime.fromisoformat(timestamp)
+        
+        session_log = SessionLog(
+            id=str(parsed_timestamp.timestamp()),
+            timestamp=parsed_timestamp,
+            volume=volume,
+            blockage_percentage=blockage_percentage
+        )
+        session.add(session_log)
+        session.commit()
+        
+        return JSONResponse(
+            content={"message": "Session logged successfully"},
+            status_code=status.HTTP_200_OK
+        )
+    except Exception as e:
+        session.rollback()
+        return JSONResponse(
+            content={"error": str(e)},
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+    finally:
+        session.close()
 </FILE>
 
-<FILE path="test/presentation/PhotoViewModelTest.dart">
-import 'package:test/test.dart';
-import 'package:your_app/presentation/PhotoViewModel.dart';
-import 'package:your_app/use_cases/CapturePhotoUseCase.dart';
-import 'package:your_app/repositories/PhotoRepository.dart';
+<FILE path="server/database/setup.sql">
+CREATE TABLE IF NOT EXISTS session_logs (
+    id UUID PRIMARY KEY,
+    timestamp TIMESTAMP NOT NULL,
+    volume FLOAT NOT NULL,
+    blockage_percentage FLOAT NOT NULL
+);
 
-void main() {
-  late PhotoViewModel _viewModel;
-  late CapturePhotoUseCase _useCase;
-  late PhotoRepository _repository;
+CREATE INDEX IF NOT EXISTS idx_timestamp ON session_logs (timestamp);
+</FILE>
 
-  setUp(() {
-    _repository = PhotoRepositoryImpl(
-      PhotoLocalDataSource
+<FILE path="pubspec.yaml">
+dependencies:
+  dio: ^5.0.3
+  postgresql: ^2.4.3
+</FILE>
