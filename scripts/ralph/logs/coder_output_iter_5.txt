@@ -1,222 +1,285 @@
-<FILE path="domain/frame_queue.dart">
-import 'package:meta/meta.dart';
+<FILE path="domain/data sources/analysis_data_source.dart">
+import 'package:meta/meta.dart";
 
-class FrameQueue {
-  final List<Frame> _queue = [];
-  final int _maxSize;
+class CameraCaptureData {
+  final String imageStream;
+  final DateTime captureTime;
 
-  FrameQueue(this._maxSize) {
-    if (_maxSize <= 0) {
-      throw ArgumentError('Max size must be greater than zero');
+  CameraCaptureData({required this.imageStream, required this.captureTime});
+}
+
+class AnalysisResult {
+  final DateTime captureTime;
+  final DateTime transmissionTime;
+  final DateTime responseTime;
+  final int latency;
+  final String result;
+
+  AnalysisResult({
+    required this.captureTime,
+    required this.transmissionTime,
+    required this.responseTime,
+    required this.latency,
+    required this.result,
+  });
+}
+
+abstract class CameraAnalysisDataSource {
+  Future<AnalysisResult> analyze(CameraCaptureData data);
+}
+
+class CameraAnalysisImpl implements CameraAnalysisDataSource {
+  final DioClient _dioClient;
+
+  CameraAnalysisImpl(this._dioClient);
+
+  @override
+  Future<AnalysisResult> analyze(CameraCaptureData data) async {
+    try {
+      final transmissionStartTime = DateTime.now();
+      final response = await _dioClient.sendStream(data.imageStream);
+      final responseTime = DateTime.now();
+      final latency = responseTime.difference(transmissionStartTime).inMilliseconds;
+
+      return AnalysisResult(
+        captureTime: data.captureTime,
+        transmissionTime: transmissionStartTime,
+        responseTime: responseTime,
+        latency: latency,
+        result: response.result,
+      );
+    } catch (e) {
+      print('Error analyzing data: $e');
+      throw Exception('Failed to analyze data');
     }
   }
+}
+</FILE>
 
-  bool get isEmpty => _queue.isEmpty;
-  bool get isFull => _queue.length >= _maxSize;
+<FILE path="domain/storage/analysis_storage.dart">
+import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:convert';
 
-  void addFrame(Frame frame) {
-    if (isFull) {
-      _queue.removeAt(0);
-    }
-    _queue.add(frame);
-  }
+abstract class AnalysisStorage {
+  Future<void> saveAnalysisResult(AnalysisResult result);
+  Future<List<AnalysisResult>> getAnalysisHistory();
+}
 
-  Frame? getFrame() {
-    if (isEmpty) return null;
-    final frame = _queue.first;
-    _queue.removeAt(0);
-    return frame;
-  }
+class SharedPreferencesAnalysisStorage implements AnalysisStorage {
+  static const String _key = 'analysis_results';
 
-  void clear() {
-    _queue.clear();
+  final SharedPreferences _prefs;
+
+  SharedPreferencesAnalysisStorage(this._prefs);
+
+  @override
+  Future<void> saveAnalysisResult(AnalysisResult result) async {
+    final results = await getAnalysisHistory();
+    results.insert(0, result);
+    final json = results.map((r) => r.toJson()).toList();
+    await _prefs.setString(_key, jsonEncode(json));
   }
 
   @override
-  String toString() => '_FrameQueue($_queue)';
+  Future<List<AnalysisResult>> getAnalysisHistory() async {
+    final json = _prefs.getString(_key);
+    if (json == null) return [];
+    return (jsonDecode(json) as List)
+        .map((map) => AnalysisResult.fromJson(map))
+        .toList();
+  }
 }
 </FILE>
 
-<FILE path="domain/frame_processor.dart">
-import 'package:dio/dio.dart';
-import 'package:your_app/network_service.dart';
+<FILE path="domain/usecases/perform_analysis_usecase.dart">
+import 'package:domain/data sources/analysis_data_source.dart';
+import 'package:domain/storage/analysis_storage.dart';
 
-class FrameProcessor {
-  final NetworkService _networkService;
-  final FrameQueue _frameQueue;
+class PerformAnalysisUseCase {
+  final CameraAnalysisDataSource _dataSource;
+  final AnalysisStorage _storage;
 
-  FrameProcessor(this._networkService, this._frameQueue);
+  PerformAnalysisUseCase(this._dataSource, this._storage);
 
-  Future<void> processFrames() async {
-    while (true) {
-      final frame = _frameQueue.getFrame();
-      if (frame == null) continue;
-
-      try {
-        final response = await _networkService.sendFrame(frame);
-        // Handle server response
-      } on DioError catch (e) {
-        // Handle network error
-        if (e.type != DioErrorType.cancel) {
-          // Retry logic if needed
-        }
-      }
+  Future<AnalysisResult> execute(CameraCaptureData data) async {
+    try {
+      final result = await _dataSource.analyze(data);
+      await _storage.saveAnalysisResult(result);
+      return result;
+    } catch (e) {
+      print('Error performing analysis: $e');
+      throw Exception('Failed to perform analysis');
     }
   }
 }
 </FILE>
 
-<FILE path="data/network_service.dart">
+<FILE path="domain/data sources/dio_client.dart">
 import 'package:dio/dio.dart';
-import 'package:your_app/config.dart';
 
-class NetworkService {
+class DioClient {
   final Dio _dio;
 
-  NetworkService(this._dio) {
-    _dio.options.baseUrl = Config.serverUrl;
-    _dio.options.headers = {
-      'Content-Type': 'multipart/form-data',
-    };
-    _dio.options.receiveTimeout = Config.serverTimeout;
-  }
+  DioClient(this._dio);
 
-  Future<Response> sendFrame(Frame frame) async {
-    final formData = FormData.fromMap({
-      'frame': MultipartFile.fromBytes(
-        frame.data,
-        filename: 'frame.jpg',
-        contentType: MediaType.parse('image/jpeg'),
-      ),
-    });
+  Future<CancellableToken> sendStream(String stream) async {
+    final transmissionStartTime = DateTime.now();
+    final options = Options(
+      headers: {
+        'Content-Type': 'application/octet-stream',
+      },
+    );
 
-    return await _dio.post('/process', data: formData);
-  }
-}
-</FILE>
+    final response = await _dio.post(
+      '/analyze',
+      data: stream.bytes,
+      options: options,
+      onSendProgress: (int sent, int total) {
+        // Handle progress
+      },
+    );
 
-<FILE path="data/camera_service.dart">
-import 'package:your_app/frame_queue.dart';
+    final transmissionTime = DateTime.now();
+    final transmissionDuration = transmissionTime.difference(transmissionStartTime).inMilliseconds;
 
-class CameraService {
-  final FrameQueue _frameQueue;
-
-  CameraService(this._frameQueue);
-
-  void startCapturing() {
-    // Assume camera is initialized
-    camera.startCapture().listen((frame) {
-      _frameQueue.addFrame(frame);
-    });
+    return response;
   }
 }
 </FILE>
 
-<FILE path="presentation/scanner_viewmodel.dart">
-import 'package:your_app/frame_queue.dart';
-import 'package:your_app/frame_processor.dart';
+<FILE path="server/main.py">
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+import time
+from typing import Optional
 
-class ScannerViewModel with ChangeNotifier {
-  final FrameQueue _frameQueue;
-  final FrameProcessor _frameProcessor;
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.post("/analyze")
+async def analyze(request: Request):
+    start_time = time.time()
+    data = await request.body()
+    # Process the data here
+    # Simulate processing time
+    processing_time = time.time() - start_time
+    if processing_time < 0.5:
+        # Add delay if necessary
+        time.sleep(max(0.5 - processing_time, 0))
+    return {"result": "success"}
+</FILE>
+
+<FILE path="presentation/viewmodels/analysis_viewmodel.dart">
+import 'package:domain/usecases/perform_analysis_usecase.dart';
+import 'package:flutter/foundation.dart';
+
+class AnalysisViewModel with ChangeNotifier {
+  String _latency = '';
   bool _isProcessing = false;
+  String? _error;
 
-  ScannerViewModel(this._frameQueue, this._frameProcessor) {
-    _frameQueue.addListener(() {
-      if (!_isProcessing && _frameQueue.isNotEmpty) {
-        _startProcessing();
-      }
-    });
-  }
+  String get latency => _latency;
+  bool get isProcessing => _isProcessing;
+  String? get error => _error;
 
-  void _startProcessing() async {
+  final PerformAnalysisUseCase _useCase;
+
+  AnalysisViewModel(this._useCase);
+
+  Future<void> startAnalysis(CameraCaptureData data) async {
     _isProcessing = true;
+    _error = null;
     notifyListeners();
+
     try {
-      await _frameProcessor.processFrames();
+      final result = await _useCase.execute(data);
+      _latency = 'Latency: ${result.latency}ms';
+      notifyListeners();
     } catch (e) {
-      // Handle error
+      _error = e.toString();
+      notifyListeners();
     } finally {
       _isProcessing = false;
-      notifyListeners();
     }
   }
 }
 </FILE>
 
-<FILE path="android/app/src/main/kotlin/NativeCameraView.kt">
-import android.hardware.camera2.*
-import android.media.ImageReader
-import android.os.Handler
-import android.os.HandlerThread
-import android.util.Size
-import android.view.Surface
-import io.flutter.embedding.android.FlutterView
-import io.flutter.plugin.common.MessageCodec
-import io.flutter.plugin.common.MethodChannel
-import java.util.concurrent.TimeUnit
+<FILE path="presentation/views/analysis_view.dart">
+import 'package:flutter/material.dart';
+import 'package:presentation/viewmodels/analysis_viewmodel.dart';
 
-class NativeCameraView(private val flutterView: FlutterView) {
-  private lateinit var cameraDevice: CameraDevice
-  private lateinit var imageReader: ImageReader
-  private lateinit var captureSession: CameraCaptureSession
-  private val handlerThread = HandlerThread("CameraThread")
-  private val handler = Handler(handlerThread.looper)
+class AnalysisView extends StatelessWidget {
+  final AnalysisViewModel _viewModel;
 
-  fun initialize() {
-    handlerThread.start()
-    setupCamera()
-  }
+  AnalysisView(this._viewModel);
 
-  private fun setupCamera() {
-    val manager = flutterView.context.getSystemService(CAMERA_SERVICE) as CameraManager
-    val cameraId = manager.cameraIdList[0]
-    val characteristics = manager.getCameraCharacteristics(cameraId)
-    val sensorSize = characteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) as Size
-
-    imageReader = ImageReader.newInstance(
-      sensorSize.width, sensorSize.height,
-      PixelFormat.YUV_420_888, 2, null
-    )
-
-    imageReader.setOnImageAvailableListener({ reader ->
-      handler.post {
-        val image = reader.acquireLatestImage()
-        // Convert image to frame and send to Dart
-        image.close()
-      }
-    }, handler)
-
-    manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
-      override fun onOpened(camera: CameraDevice) {
-        cameraDevice = camera
-        createCaptureSession()
-      }
-    }, handler)
-  }
-
-  private fun createCaptureSession() {
-    val surfaces = mutableListOf<Surface>()
-    surfaces.add(imageReader.surface)
-
-    val builder = cameraDevice.createCaptureRequestBuilder(CameraDevice.TEMPLATE_PREVIEW)
-    builder.addTarget(imageReader.surface)
-
-    val request = builder.build()
-    cameraDevice.createCaptureSession(surfaces, object : CameraCaptureSession.StateCallback() {
-      override fun onConfigured(session: CameraCaptureSession) {
-        captureSession = session
-        session.setRepeatingRequest(request, null, handler)
-      }
-    }, handler)
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        ElevatedButton(
+          onPressed: () async {
+            // Assume captureData is available
+            await _viewModel.startAnalysis(captureData);
+          },
+          child: Text('Analyze'),
+        ),
+        Text(_viewModel.latency),
+        if (_viewModel.isProcessing)
+          CircularProgressIndicator(),
+        if (_viewModel.error != null)
+          Text(_viewModel.error!),
+      ],
+    );
   }
 }
 </FILE>
 
-<FILE path="config/config.dart">
-class Config {
-  static const int maxQueueSize = 10;
-  static const int jpegQuality = 80;
-  static const int serverTimeout = 500;
+<FILE path="lib/views/camera_view.dart">
+import 'package:camera/camera.dart';
+import 'package:domain/data sources/analysis_data_source.dart';
+import 'package:presentation/viewmodels/analysis_viewmodel.dart';
+
+class CameraView extends StatefulWidget {
+  @override
+  _CameraViewState createState() => _CameraViewState();
+}
+
+class _CameraViewState extends State<CameraView> {
+  CameraController? _controller;
+  final AnalysisViewModel _viewModel;
+
+  _CameraViewState(this._viewModel);
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Future<XFile> capture() async {
+    if (_controller == null) return null!;
+    final captureTime = DateTime.now();
+    final image = await _controller!.takePicture();
+    final data = CameraCaptureData(
+      imageStream: image.path,
+      captureTime: captureTime,
+    );
+    await _viewModel.startAnalysis(data);
+    return image;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CameraPreview(_controller!);
+  }
 }
 </FILE>

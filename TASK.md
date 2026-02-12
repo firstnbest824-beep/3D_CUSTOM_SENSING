@@ -142,8 +142,8 @@ graph LR
 **Goal**: Client-Server 통합 및 성능 최적화
 
 #### Iteration 51-60: Integration Testing
-- [/] **51-53**: Connect Android client to live server.
-- [ ] **54-57**: End-to-end latency profiling (camera capture → response).
+- [x] **51-53**: Connect Android client to live server.
+- [/] **54-57**: End-to-end latency profiling (camera capture → response).
 - [ ] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 
 #### Iteration 61-70: GPU Load Balancing
