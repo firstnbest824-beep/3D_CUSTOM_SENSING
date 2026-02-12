@@ -1,265 +1,144 @@
-<FILE path="domain/models/metadata/capture_metadata.dart">
-class CaptureMetadata {
-  final DateTime timestamp;
-  final Map<String, dynamic> cameraParams;
-  final Map<String, dynamic>? gps;
+<FILE path="domain/use_cases/capture_and_compare_images_use_case.dart">
+class CaptureAndCompareImagesUseCase {
+  final CaptureAndCompareRepository _repository;
 
-  CaptureMetadata({
-    required this.timestamp,
-    required this.cameraParams,
-    this.gps,
+  CaptureAndCompareImagesUseCase(this._repository);
+
+  Future<void> captureImages() async {
+    try {
+      await _repository.captureImage();
+    } catch (e) {
+      // Handle capture error
+    }
+  }
+
+  Future<void> compareImages() async {
+    try {
+      await _repository.compareImages();
+    } catch (e) {
+      // Handle comparison error
+    }
+  }
+}
+</FILE>
+
+<FILE path="data/repositories/capture_and_compare_repository.dart">
+abstract class CaptureAndCompareRepository {
+  Future<void> captureImage();
+  Future<void> compareImages();
+}
+</FILE>
+
+<FILE path="data/repositories/impl/capture_and_compare_repository_impl.dart">
+class CaptureAndCompareRepositoryImpl implements CaptureAndCompareRepository {
+  final Dio _dio = Dio();
+  
+  @override
+  Future<void> captureImage() async {
+    // Implement camera capture logic
+  }
+
+  @override
+  Future<void> compareImages() async {
+    // Implement image comparison logic using Dio
+  }
+}
+</FILE>
+
+<FILE path="presentation/viewmodels/ralph_review_provider.dart">
+class RalphReviewProvider with ChangeNotifier {
+  bool _isLoading = false;
+  String? _errorMessage;
+
+  void init() {
+    // Initialize any necessary variables
+  }
+
+  Future<void> captureImages() async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      await CaptureAndCompareImagesUseCase().captureImages();
+    } catch (e) {
+      _errorMessage = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> compareImages() async {
+    _isLoading = true;
+    notifyListeners();
+    try {
+      await CaptureAndCompareImagesUseCase().compareImages();
+    } catch (e) {
+      _errorMessage = e.toString();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+}
+</FILE>
+
+<FILE path="presentation/views/camera_view.dart">
+class CameraView extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Stack(
+        children: [
+          // Camera preview
+          Positioned(
+            bottom: 20,
+            left: 0,
+            right: 0,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                ElevatedButton(
+                  onPressed: () async {
+                    await Provider.of<RalphReviewProvider>(context, listen: false).captureImages();
+                  },
+                  child: Text('Capture Before'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    await Provider.of<RalphReviewProvider>(context, listen: false).compareImages();
+                  },
+                  child: Text('Compare'),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+</FILE>
+
+<FILE path="test/domain/use_cases/capture_and_compare_images_use_case_test.dart">
+void main() {
+  test('captureImages', () async {
+    // Test capture images functionality
   });
 
-  factory CaptureMetadata.fromJson(Map<String, dynamic> json) {
-    return CaptureMetadata(
-      timestamp: DateTime.parse(json['timestamp']),
-      cameraParams: json['cameraParams'] as Map<String, dynamic>,
-      gps: json['gps'] != null ? json['gps'] as Map<String, dynamic> : null,
-    );
-  }
-
-  Map<String, dynamic> toJson() {
-    return {
-      'timestamp': timestamp.toIso8601String(),
-      'cameraParams': cameraParams,
-      'gps': gps,
-    };
-  }
+  test('compareImages', () async {
+    // Test compare images functionality
+  });
 }
 </FILE>
 
-<FILE path="data/services/metadata_service.dart">
-import 'package:geolocator/geolocator.dart';
-import 'package:your_app/domain/models/metadata/capture_metadata.dart';
+<FILE path="test/data/repositories/capture_and_compare_repository_impl_test.dart">
+void main() {
+  test('captureImage', () async {
+    // Test capture image functionality
+  });
 
-class MetadataService {
-  Future<CaptureMetadata> captureMetadata() async {
-    try {
-      final timestamp = DateTime.now();
-      final cameraParams = await _getCameraParams();
-      final gps = await _getGPS();
-
-      return CaptureMetadata(
-        timestamp: timestamp,
-        cameraParams: cameraParams,
-        gps: gps,
-      );
-    } catch (e) {
-      throw Exception('Failed to capture metadata: $e');
-    }
-  }
-
-  Future<Map<String, dynamic>> _getCameraParams() async {
-    // Implement camera parameters retrieval using Camera2 API
-    // This is a placeholder - actual implementation depends on camera2 package
-    return {
-      'exposure': 100,
-      'iso': 100,
-      'focalLength': 1.0,
-    };
-  }
-
-  Future<Map<String, dynamic>?> _getGPS() async {
-    final position = await Geolocator.getCurrentPosition(
-      desiredAccuracy: Accuracy.high,
-    );
-    if (position != null) {
-      return {
-        'latitude': position.latitude,
-        'longitude': position.longitude,
-        'altitude': position.altitude,
-        'speed': position.speed,
-        'heading': position.heading,
-      };
-    }
-    return null;
-  }
+  test('compareImages', () async {
+    // Test compare images functionality
+  });
 }
-</FILE>
-
-<FILE path="android/src/main/kotlin/com/yourcompany/yourapp/camera/NativeCameraView.kt">
-import android.hardware.camera2.CaptureResult
-import android.location.Location
-import android.os.SystemClock
-import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.plugin.common.MethodChannel
-
-class NativeCameraView {
-    private lateinit var channel: MethodChannel
-
-    fun initialize(flutterEngine: FlutterEngine) {
-        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "metadata_channel")
-    }
-
-    fun onCaptureCompleted(result: CaptureResult) {
-        val timestamp = SystemClock.elapsedRealtime()
-        val cameraParams = getCameraParams(result)
-        val gps = getLocation()
-
-        val metadata = mapOf(
-            "timestamp" to timestamp,
-            "cameraParams" to cameraParams,
-            "gps" to gps
-        )
-
-        channel.invokeMethod("sendMetadata", metadata)
-    }
-
-    private fun getCameraParams(result: CaptureResult): Map<String, Any> {
-        return mapOf(
-            "exposure" to result.get(CaptureResult.SENSOR_EXPOSURE_TIME),
-            "iso" to result.get(CaptureResult.SENSOR_SENSITIVITY),
-            "focalLength" to result.get(CaptureResult.LENS_FOCAL_LENGTH)
-        )
-    }
-
-    private fun getLocation(): Map<String, Any>? {
-        // Implement GPS location retrieval
-        // This is a placeholder - actual implementation depends on location services
-        return null
-    }
-}
-</FILE>
-
-<FILE path="lib/utils/platform_channels.dart">
-import 'package:flutter/services.dart';
-import 'package:your_app/domain/models/metadata/capture_metadata.dart';
-
-class MetadataPlatformChannel {
-  static const _channel = MethodChannel('metadata_channel');
-
-  static Future<CaptureMetadata> receiveMetadata() async {
-    final metadataMap = await _channel.invokeMethod('sendMetadata');
-    return CaptureMetadata.fromJson(metadataMap);
-  }
-}
-</FILE>
-
-<FILE path="data/repositories/camera_repository.dart">
-import 'package:your_app/data/services/metadata_service.dart';
-import 'package:your_app/domain/models/camera_image.dart';
-import 'package:your_app/domain/models/metadata/capture_metadata.dart';
-
-class CameraRepository {
-  final MetadataService _metadataService;
-
-  CameraRepository(this._metadataService);
-
-  Future<CameraImageWithMetadata> captureWithMetadata() async {
-    try {
-      final metadata = await _metadataService.captureMetadata();
-      final image = await _captureImage();
-      
-      return CameraImageWithMetadata(
-        image: image,
-        metadata: metadata,
-      );
-    } catch (e) {
-      throw Exception('Failed to capture image with metadata: $e');
-    }
-  }
-
-  Future<CameraImage> _captureImage() async {
-    // Implement actual image capture logic
-    // This is a placeholder
-    return CameraImage(
-      imageBytes: Uint8List(0),
-      format: ImageFormat.unknown,
-    );
-  }
-}
-</FILE>
-
-<FILE path="presentation/viewmodels/camera_viewmodel.dart">
-import 'package:your_app/data/repositories/camera_repository.dart';
-import 'package:your_app/domain/models/camera_image.dart';
-import 'package:your_app/domain/models/metadata/capture_metadata.dart';
-
-class CameraViewModel with ChangeNotifier {
-  final CameraRepository _repository;
-
-  CameraViewModel(this._repository) {
-    _repository.captureWithMetadata().then((result) {
-      _processResult(result);
-    }).catchError((error) {
-      _handleError(error);
-    });
-  }
-
-  void _processResult(CameraImageWithMetadata result) {
-    // Process the result and notify listeners
-  }
-
-  void _handleError(dynamic error) {
-    // Handle errors and notify listeners
-  }
-}
-</FILE>
-
-<FILE path="data/services/api_service.dart">
-import 'package:dio/dio.dart';
-import 'package:your_app/domain/models/camera_image.dart';
-import 'package:your_app/domain/models/metadata/capture_metadata.dart';
-
-class ApiService {
-  final Dio _dio;
-
-  ApiService(this._dio);
-
-  Future<void> uploadImageWithMetadata({
-    required CameraImage image,
-    required CaptureMetadata metadata,
-  }) async {
-    final formData = FormData.fromMap({
-      'image': MultipartFile.fromBytes(
-        image.imageBytes,
-        filename: 'image.jpg',
-        contentType: MediaType.parse('image/jpeg'),
-      ),
-      'metadata': jsonEncode(metadata.toJson()),
-    });
-
-    await _dio.post(
-      '/upload',
-      data: formData,
-      options: Options(
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
-      ),
-    );
-  }
-}
-</FILE>
-
-<FILE path="server/api/endpoints/upload_endpoint.py">
-from fastapi import APIRouter, File, UploadFile
-from fastapi import HTTPException
-from typing import Optional
-import json
-from datetime import datetime
-
-router = APIRouter()
-
-@router.post("/upload")
-async def upload_image(
-    image: UploadFile = File(...),
-    metadata: str = Form(...)
-):
-    try:
-        # Process image
-        image_file = await image.file()
-        
-        # Process metadata
-        metadata_dict = json.loads(metadata)
-        
-        # Save metadata
-        timestamp = datetime.fromisoformat(metadata_dict['timestamp'])
-        camera_params = metadata_dict.get('cameraParams', {})
-        gps = metadata_dict.get('gps', None)
-        
-        # Save to database or process as needed
-        return {"message": "Image and metadata uploaded successfully"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 </FILE>
