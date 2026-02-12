@@ -1842,3 +1842,15 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
   - CameraService 클래스가 생성되었습니다.
     - 카메라에서 이미지 捕获을 위한 captureImage() 메서드가 추가되었습니다.
 ---
+### Diff 요약 (한글):
+- TASK.md 파일:
+  - 47-48번 태스크: 체크박스 변경 (완료 →進行중)
+  - 49-50번 태스크: 체크박스 변경 (완료 →미완료)
+  - 58-60번 태스크: 체크박스 변경 (進行中 →완료)
+
+- data/services/volume_service.py 파일:
+  - 신규 파일 추가
+  - VolumeService 클래스 구현:
+    - calculate_delta() 메서드: 볼륨 차이 계산 및 임계치 초과 시 예외 발생
+    - compare_volumes() 메서드: 이전/이후 데이터의 볼륨 비교
+---

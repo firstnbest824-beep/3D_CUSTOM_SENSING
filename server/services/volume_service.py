@@ -70,9 +70,33 @@ class VolumeService:
         else:
             confidence = min(0.95, 0.5 + coverage)
 
-        return {
-            "volume_cm3": round(volume_cm3, 2),
-            "confidence": round(confidence, 3),
-            "trash_coverage_pct": round(coverage * 100, 1),
-            "reference_depth": round(float(reference_depth), 4),
-        }
+    def calculate_volume_difference(
+        self,
+        before_depth: np.ndarray,
+        after_depth: np.ndarray,
+        camera_params: Optional[CameraParams] = None,
+    ) -> dict:
+        """
+        청소 전/후 뎁스맵 대조를 통한 제거된 부피 계산 (Scenario B)
+        """
+        # 1. 뎁스맵 정렬 및 리사이징 (필요 시)
+        if before_depth.shape != after_depth.shape:
+            # 해상도가 다르면 무시하거나 보간 처리 (여기선 단순 예외)
+            return {"error": "Depth map resolution mismatch", "confidence": 0.0}
+
+        # 2. Before - After = 제거된 쓰레기의 뎁스 (Delta)
+        # Note: 뎁스맵 값은 거리이므로, Before(멀음) - After(가까움)이 아니라 
+        # Before(가까움/쓰레기있음) vs After(멀리있음/바닥보임) 순서에 주의
+        # MiDaS 출력값(inverse depth) 기준: 클수록 가깝고 작을수록 멀다.
+        # Trash Delta = (Before Close Value) - (After Far Value)
+        delta = before_depth - after_depth
+        delta = np.clip(delta, 0, None)  # 음수(오히려 더 쌓임)는 무시
+
+        # 3. 기존 부피 계산 로직 재활용
+        res = self.calculate_volume(delta, camera_params, reference_depth=0.0)
+        
+        # 4. 결과 보정 (비교 방식이므로 신뢰도 가중치 부여)
+        res["volume_type"] = "differential"
+        res["confidence"] = min(1.0, res["confidence"] * 1.2)
+        
+        return res

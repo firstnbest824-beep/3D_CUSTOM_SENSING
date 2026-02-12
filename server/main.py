@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from server.config import settings
 from server.middleware.cors import add_cors
 from server.middleware.rate_limit import RateLimitMiddleware
-from server.routes import health, scan, upload
+from server.routes import health, scan, upload, sessions
 
 
 @asynccontextmanager
@@ -36,6 +36,7 @@ app.add_middleware(RateLimitMiddleware, max_requests=settings.RATE_LIMIT_PER_MIN
 app.include_router(health.router, tags=["Health"])
 app.include_router(scan.router, prefix="/api/v1", tags=["Scan"])
 app.include_router(upload.router, prefix="/api/v1", tags=["Upload"])
+app.include_router(sessions.router, prefix="/api/v1", tags=["Session"])
 
 
 if __name__ == "__main__":

@@ -1,30 +1,189 @@
-<FILE path="services/volume_service.py">
-from entities.volume_entity import VolumeEntity
-from repositories.volume_repository import IVolumeRepository
+<FILE path="domain/entity/session_comparison.dart">
+class SessionComparisonData {
+  final String sessionId;
+  final List<ComparisonSample> comparisonData;
+  final ComparisonResult? result;
 
-def calculate_delta(before_volume: float, after_volume: float) -> float:
-    """Calculates the absolute difference between before and after volumes."""
-    if before_volume < 0 or after_volume < 0:
-        raise ValueError("Volumes cannot be negative.")
-    return abs(after_volume - before_volume)
+  SessionComparisonData({
+    required this.sessionId,
+    required this.comparisonData,
+    this.result,
+  });
+}
+</FILE>
 
-def is_delta_exceeded(delta: float, threshold: float = 0.5) -> bool:
-    """Checks if the volume change exceeds the specified threshold."""
-    return delta > threshold
+<FILE path="domain/usecase/get_session_comparison_usecase.dart">
+class GetSessionComparisonUseCase {
+  final SessionComparisonRepository _repository;
 
-class VolumeService:
-    def __init__(self, volume_repository: IVolumeRepository):
-        self.volume_repository = volume_repository
+  GetSessionComparisonUseCase(this._repository);
 
-    def compare_volumes(self) -> VolumeEntity:
-        """Compares before and after volumes using repository data."""
-        volume_data = self.volume_repository.get_volume_data()
-        delta = calculate_delta(volume_data.before_volume, volume_data.after_volume)
-        is_exceeded = is_delta_exceeded(delta)
-        return VolumeEntity(
-            before_volume=volume_data.before_volume,
-            after_volume=volume_data.after_volume,
-            delta=delta,
-            is_exceeded=is_exceeded
-        )
+  Future<SessionComparisonData> execute(String sessionId) async {
+    final comparisonData = await _repository.getSessionComparison(sessionId);
+    return _processComparisonResult(comparisonData);
+  }
+
+  SessionComparisonData _processComparisonResult(ComparisonData data) {
+    // 비교 결과 분석 및 반환 로직 구현
+    return SessionComparisonData(
+      sessionId: data.sessionId,
+      comparisonData: data.samples,
+      result: data.result,
+    );
+  }
+}
+</FILE>
+
+<FILE path="data/remote/session_comparison_api_service.dart">
+import 'package:dio/dio.dart';
+
+class SessionComparisonApiService {
+  final Dio _dio;
+
+  SessionComparisonApiService(this._dio);
+
+  Future<ComparisonData> getSessionComparison(String sessionId) async {
+    final response = await _dio.post(
+      '/api/session/comparison',
+      data: {'session_id': sessionId},
+    );
+    return ComparisonData.fromJson(response.data);
+  }
+}
+</FILE>
+
+<FILE path="data/repository/session_comparison_repository.dart">
+abstract class SessionComparisonRepository {
+  Future<ComparisonData> getSessionComparison(String sessionId);
+}
+
+class SessionComparisonRepositoryImpl implements SessionComparisonRepository {
+  final SessionComparisonApiService _apiService;
+
+  SessionComparisonRepositoryImpl(this._apiService);
+
+  @override
+  Future<ComparisonData> getSessionComparison(String sessionId) async {
+    return await _apiService.getSessionComparison(sessionId);
+  }
+}
+</FILE>
+
+<FILE path="presentation/viewmodel/session_comparison_viewmodel.dart">
+import 'package:rx_notifier/rx_notifier.dart';
+
+class SessionComparisonViewModel with ViewModel {
+  final GetSessionComparisonUseCase _useCase;
+
+  SessionComparisonViewModel(this._useCase);
+
+  final _result = BehaviorSubject<String?>.seeded(null);
+  Stream<String?> get result => _result.stream;
+
+  Future<void> compareSession(String sessionId) async {
+    try {
+      final data = await _useCase.execute(sessionId);
+      _result.value = data.result.toString();
+    } catch (e) {
+      _result.value = 'Error: $e';
+    }
+  }
+}
+</FILE>
+
+<FILE path="presentation/screen/session_comparison_screen.dart">
+import 'package:flutter/material.dart';
+
+class SessionComparisonScreen extends StatelessWidget {
+  final SessionComparisonViewModel _viewModel;
+
+  const SessionComparisonScreen(this._viewModel);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Session Comparison'),
+      ),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            ElevatedButton(
+              onPressed: () async {
+                await _viewModel.compareSession('current_session_id');
+              },
+              child: const Text('Compare Session'),
+            ),
+            const SizedBox(height: 20),
+            StreamBuilder<String?>(
+              stream: _viewModel.result,
+              builder: (context, snapshot) {
+                if (snapshot.hasData) {
+                  return Text('Result: ${snapshot.data}');
+                }
+                return const Text('Waiting for result...');
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+</FILE>
+
+<FILE path="util/dio_client.dart">
+import 'package:dio/dio.dart';
+
+class DioClient {
+  static final Dio _dio = Dio(
+    BaseOptions(
+      baseUrl: 'http://your-server-url.com/api/',
+      connectTimeout: 5000,
+      receiveTimeout: 3000,
+    ),
+  );
+
+  static Dio get instance => _dio;
+}
+</FILE>
+
+<FILE path="util/camera_utils.dart">
+import 'package:camera2/camera2.dart';
+
+class CameraUtils {
+  static Future<String> processCapturedImage(XFile imageFile) async {
+    // 이미지 처리 로직 (JPEG 品质 85%로 압축)
+    return imageFile.path;
+  }
+}
+</FILE>
+
+<FILE path="native_camera_view.kt">
+// Native 카메라에서 캡처한 이미지 데이터를 Flutter로 전송
+private fun sendCapturedImageData(capturedImage: String) {
+  // 플랫폼 채널을 통해 데이터 전송
+  _channel.invokeMethod("captureImage", capturedImage)
+}
+</FILE>
+
+<FILE path="server/api/session_comparison.py">
+from fastapi import APIRouter, Depends, HTTPException
+from typing import List
+import numpy as np
+
+router = APIRouter()
+
+@router.post("/session/comparison")
+async def compare_session(
+    session_id: str,
+    comparison_data: List[float],
+):
+    try:
+        # 세션 데이터 로드 및 비교
+        result = process_comparison_data(session_id, comparison_data)
+        return {"result": result}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 </FILE>
