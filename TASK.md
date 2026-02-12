@@ -163,8 +163,8 @@ graph LR
 
 #### Iteration 76-85: Database Integration
 - [x] **76-78**: Setup PostgreSQL for session logging (timestamp, volume, blockage %).
-- [/] **79-81**: Implement historical data API for trend analysis.
-- [ ] **82-85**: Add user authentication (JWT) for multi-tenant support.
+- [x] **79-81**: Implement historical data API for trend analysis.
+- [/] **82-85**: Add user authentication (JWT) for multi-tenant support.
 
 #### Iteration 86-95: Machine Learning Enhancement
 - [ ] **86-88**: Collect training data (labeled blockage examples).

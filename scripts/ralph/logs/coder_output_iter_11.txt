@@ -1,264 +1,340 @@
-<FILE path="lib/data/dio_client.dart">
-import 'package:dio/dio.dart';
-import 'package:your_app/data/models/estimate_request.dart';
-import 'package:your_app/data/models/estimate_response.dart';
+<FILE path="entities/user_entity.dart">
+class UserEntity {
+  final String id;
+  final String email;
+  final String tenantId;
 
+  UserEntity({
+    required this.id,
+    required this.email,
+    required this.tenantId,
+  });
+}
+
+class TokenEntity {
+  final String token;
+  final String refreshToken;
+  final DateTime expiresAt;
+
+  TokenEntity({
+    required this.token,
+    required this.refreshToken,
+    required this.expiresAt,
+  });
+
+  bool get isValid => DateTime.now().isBefore(expiresAt);
+}
+</FILE>
+
+<FILE path="usecase/authentication_usecase.dart">
+class AuthenticationUseCase {
+  final UserRepository _repository;
+
+  AuthenticationUseCase(this._repository);
+
+  Future<UserEntity> login(String email, String password) async {
+    return await _repository.login(email, password);
+  }
+
+  Future<UserEntity> signup(String email, String password, String tenantId) async {
+    return await _repository.signup(email, password, tenantId);
+  }
+
+  Future<TokenEntity> refreshToken(String refreshToken) async {
+    return await _repository.refreshToken(refreshToken);
+  }
+}
+</FILE>
+
+<FILE path="interface_adapters/repositories/user_repository.dart">
+abstract class UserRepository {
+  Future<UserEntity> login(String email, String password);
+  Future<UserEntity> signup(String email, String password, String tenantId);
+  Future<TokenEntity> refreshToken(String refreshToken);
+}
+
+class AuthUserRepository implements UserRepository {
+  final RemoteAuthenticationDataSource _dataSource;
+
+  AuthUserRepository(this._dataSource);
+
+  @override
+  Future<UserEntity> login(String email, String password) async {
+    final response = await _dataSource.login(email, password);
+    return UserEntity(
+      id: response.id,
+      email: response.email,
+      tenantId: response.tenantId,
+    );
+  }
+
+  @override
+  Future<UserEntity> signup(String email, String password, String tenantId) async {
+    final response = await _dataSource.signup(email, password, tenantId);
+    return UserEntity(
+      id: response.id,
+      email: response.email,
+      tenantId: response.tenantId,
+    );
+  }
+
+  @override
+  Future<TokenEntity> refreshToken(String refreshToken) async {
+    final response = await _dataSource.refreshToken(refreshToken);
+    return TokenEntity(
+      token: response.token,
+      refreshToken: response.refreshToken,
+      expiresAt: response.expiresAt,
+    );
+  }
+}
+</FILE>
+
+<FILE path="interface_adapters/data_sources/remote_authentication_data_source.dart">
+class RemoteAuthenticationDataSource {
+  final Dio _dio;
+
+  RemoteAuthenticationDataSource(this._dio);
+
+  Future<LoginResponse> login(String email, String password) async {
+    final response = await _dio.post('/auth/signin', data: {
+      'email': email,
+      'password': password,
+    });
+    return LoginResponse.fromJson(response.data);
+  }
+
+  Future<SignupResponse> signup(String email, String password, String tenantId) async {
+    final response = await _dio.post('/auth/signup', data: {
+      'email': email,
+      'password': password,
+      'tenantId': tenantId,
+    });
+    return SignupResponse.fromJson(response.data);
+  }
+
+  Future<RefreshTokenResponse> refreshToken(String refreshToken) async {
+    final response = await _dio.post('/auth/refresh-token', data: {
+      'refreshToken': refreshToken,
+    });
+    return RefreshTokenResponse.fromJson(response.data);
+  }
+}
+
+class LoginResponse {
+  final String id;
+  final String email;
+  final String tenantId;
+  final TokenEntity token;
+
+  LoginResponse({
+    required this.id,
+    required this.email,
+    required this.tenantId,
+    required this.token,
+  });
+
+  factory LoginResponse.fromJson(Map<String, dynamic> json) {
+    return LoginResponse(
+      id: json['id'],
+      email: json['email'],
+      tenantId: json['tenantId'],
+      token: TokenEntity(
+        token: json['token'],
+        refreshToken: json['refreshToken'],
+        expiresAt: DateTime.parse(json['expiresAt']),
+      ),
+    );
+  }
+}
+
+class SignupResponse {
+  final String id;
+  final String email;
+  final String tenantId;
+  final TokenEntity token;
+
+  SignupResponse({
+    required this.id,
+    required this.email,
+    required this.tenantId,
+    required this.token,
+  });
+
+  factory SignupResponse.fromJson(Map<String, dynamic> json) {
+    return SignupResponse(
+      id: json['id'],
+      email: json['email'],
+      tenantId: json['tenantId'],
+      token: TokenEntity(
+        token: json['token'],
+        refreshToken: json['refreshToken'],
+        expiresAt: DateTime.parse(json['expiresAt']),
+      ),
+    );
+  }
+}
+
+class RefreshTokenResponse {
+  final String token;
+  final String refreshToken;
+  final DateTime expiresAt;
+
+  RefreshTokenResponse({
+    required this.token,
+    required this.refreshToken,
+    required this.expiresAt,
+  });
+
+  factory RefreshTokenResponse.fromJson(Map<String, dynamic> json) {
+    return RefreshTokenResponse(
+      token: json['token'],
+      refreshToken: json['refreshToken'],
+      expiresAt: DateTime.parse(json['expiresAt']),
+    );
+  }
+}
+</FILE>
+
+<FILE path="frameworks/network/client/dio_client.dart">
 class DioClient {
   final Dio _dio;
 
-  DioClient(this._dio);
+  DioClient(this._dio) {
+    _setup();
+  }
 
-  Future<EstimateResponse> postEstimate(EstimateRequest request) async {
-    try {
-      final response = await _dio.post(
-        '/estimate',
-        data: FormData(
-          map: {
-            'image': MultipartFile.fromBytes(
-              request.imageBytes,
-              filename: 'image.jpg',
-              contentType: MediaType.parse('image/jpeg'),
+  void _setup() {
+    _dio.options.baseUrl = 'https://your-api-base-url.com';
+    _dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (options) async {
+          final token = await _getToken();
+          if (token != null) {
+            options.headers['Authorization'] = 'Bearer $token';
+          }
+          return options;
+        },
+      ),
+    );
+    _dio.interceptors.add(RetryInterceptor());
+  }
+
+  Future<String?> _getToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('authToken');
+  }
+}
+
+class RetryInterceptor with Interceptor {
+  @override
+  Future<void> onError(DioError err, ErrorInterceptorHandler handler) async {
+    if (err.response != null && err.response!.statusCode == 401) {
+      final refreshToken = await _getRefreshToken();
+      if (refreshToken != null) {
+        try {
+          final newToken = await _refreshToken(refreshToken);
+          err.requestOptions.headers['Authorization'] = 'Bearer $newToken';
+          handler.resolve(
+            Response(
+              requestOptions: err.requestOptions,
+              data: err.response?.data,
+              statusCode: err.response?.statusCode,
             ),
-            'metadata': request.metadata,
-          },
-        ),
-      );
-
-      return EstimateResponse.fromJson(response.data);
-    } on DioError catch (e) {
-      throw Exception('Failed to post estimate: ${e.message}');
+          );
+        } catch (e) {
+          handler.reject(err);
+        }
+      } else {
+        handler.reject(err);
+      }
+    } else {
+      handler.reject(err);
     }
   }
-}
-</FILE>
 
-<FILE path="lib/data/models/estimate_request.dart">
-class EstimateRequest {
-  final List<int> imageBytes;
-  final Map<String, dynamic> metadata;
+  Future<String?> _getRefreshToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString('refreshToken');
+  }
 
-  EstimateRequest({
-    required this.imageBytes,
-    required this.metadata,
-  });
-
-  factory EstimateRequest.fromJson(Map<String, dynamic> json) {
-    return EstimateRequest(
-      imageBytes: json['imageBytes'],
-      metadata: json['metadata'],
-    );
+  Future<String> _refreshToken(String refreshToken) async {
+    final response = await Dio().post('/auth/refresh-token', data: {
+      'refreshToken': refreshToken,
+    });
+    return response.data['token'];
   }
 }
 </FILE>
 
-<FILE path="lib/data/models/estimate_response.dart">
-class EstimateResponse {
-  final String result;
+<FILE path="frameworks/network/api/auth_api.dart">
+class AuthenticationApi {
+  final DioClient _dio;
 
-  EstimateResponse({required this.result});
+  AuthenticationApi(this._dio);
 
-  factory EstimateResponse.fromJson(Map<String, dynamic> json) {
-    return EstimateResponse(
-      result: json['result'],
-    );
+  Future<LoginResponse> signin(String email, String password) async {
+    final response = await _dio._dio.post('/auth/signin', data: {
+      'email': email,
+      'password': password,
+    });
+    return LoginResponse.fromJson(response.data);
+  }
+
+  Future<SignupResponse> signup(String email, String password, String tenantId) async {
+    final response = await _dio._dio.post('/auth/signup', data: {
+      'email': email,
+      'password': password,
+      'tenantId': tenantId,
+    });
+    return SignupResponse.fromJson(response.data);
+  }
+
+  Future<RefreshTokenResponse> refreshToken(String refreshToken) async {
+    final response = await _dio._dio.post('/auth/refresh-token', data: {
+      'refreshToken': refreshToken,
+    });
+    return RefreshTokenResponse.fromJson(response.data);
   }
 }
 </FILE>
 
-<FILE path="lib/repository/estimate_repository.dart">
-import 'package:your_app/data/dio_client.dart';
-import 'package:your_app/data/models/estimate_request.dart';
-import 'package:your_app/data/models/estimate_response.dart';
+<FILE path="presentation/viewmodels/authentication_viewmodel.dart">
+class AuthenticationViewModel with ChangeNotifier {
+  final AuthenticationUseCase _useCase;
+  final _errorHandler = ErrorHandler();
 
-class EstimateRepository {
-  final DioClient _dioClient;
+  String? _email;
+  String? _password;
+  String? _tenantId;
 
-  EstimateRepository(this._dioClient);
-
-  Future<EstimateResponse> postEstimate(EstimateRequest request) async {
-    return await _dioClient.postEstimate(request);
-  }
-}
-</FILE>
-
-<FILE path="lib/domain/image_utils.dart">
-import 'package:image/image.dart' as img;
-
-class ImageUtils {
-  static Future<Uint8List> resizeAndCompressImage(
-    Uint8List imageBytes, {
-    int width = 512,
-  }) async {
-    final image = img.decodePng(imageBytes);
-    final resizedImage = img.copyResize(image, width: width);
-    final compressedImage = img.encodePng(resizedImage);
-
-    return compressedImage;
-  }
-}
-</FILE>
-
-<FILE path="lib/presentation/viewmodels/estimate_viewmodel.dart">
-import 'package:your_app/repository/estimate_repository.dart';
-import 'package:your_app/data/models/estimate_request.dart';
-import 'package:your_app/domain/image_utils.dart';
-
-class EstimateViewModel with ChangeNotifier {
-  final EstimateRepository _repository;
-  String? _result;
   bool _isLoading = false;
   String? _error;
 
-  EstimateViewModel(this._repository);
-
-  String? get result => _result;
   bool get isLoading => _isLoading;
   String? get error => _error;
 
-  Future<void> estimateImage(Uint8List imageBytes, Map<String, dynamic> metadata) async {
+  AuthenticationViewModel(this._useCase);
+
+  void setEmail(String email) {
+    _email = email;
+    notifyListeners();
+  }
+
+  void setPassword(String password) {
+    _password = password;
+    notifyListeners();
+  }
+
+  void setTenantId(String tenantId) {
+    _tenantId = tenantId;
+    notifyListeners();
+  }
+
+  Future<bool> login() async {
     _isLoading = true;
     _error = null;
     notifyListeners();
 
     try {
-      final compressedImage = await ImageUtils.resizeAndCompressImage(imageBytes);
-      final request = EstimateRequest(
-        imageBytes: compressedImage,
-        metadata: metadata,
-      );
-
-      final response = await _repository.postEstimate(request);
-      _result = response.result;
-    } on Exception catch (e) {
-      _error = e.toString();
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-}
-</FILE>
-
-<FILE path="lib/presentation/views/camera_view.dart">
-import 'package:flutter/material.dart';
-import 'package:your_app/presentation/viewmodels/estimate_viewmodel.dart';
-
-class CameraView extends StatefulWidget {
-  @override
-  _CameraViewState createState() => _CameraViewState();
-}
-
-class _CameraViewState extends State<CameraView> {
-  final _viewModel = EstimateViewModel(EstimateRepository(DioClient(Dio())));
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Stack(
-        children: [
-          // Camera preview widget
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: CameraPreview(),
-          ),
-          Positioned(
-            bottom: 20,
-            left: 0,
-            right: 0,
-            child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ElevatedButton(
-                    onPressed: () async {
-                      // Handle capture logic
-                      final imageBytes = await captureImage();
-                      _viewModel.estimateImage(imageBytes, {});
-                    },
-                    child: Text('Capture'),
-                  ),
-                  SizedBox(height: 10),
-                  ElevatedButton(
-                    onPressed: () async {
-                      // Handle estimate logic
-                      final imageBytes = await captureImage();
-                      _viewModel.estimateImage(imageBytes, {});
-                    },
-                    child: Text('Estimate'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-</FILE>
-
-<FILE path="lib/tests/estimate_repository_test.dart">
-import 'package:test/test.dart';
-import 'package:your_app/repository/estimate_repository.dart';
-import 'package:your_app/data/dio_client.dart';
-import 'package:your_app/data/models/estimate_request.dart';
-
-void main() {
-  group('EstimateRepository', () {
-    late DioClient dioClient;
-    late EstimateRepository repository;
-
-    setUp(() {
-      dioClient = DioClient(Dio());
-      repository = EstimateRepository(dioClient);
-    });
-
-    test('postEstimate should return EstimateResponse', () async {
-      final request = EstimateRequest(
-        imageBytes: Uint8List.fromList([]),
-        metadata: {},
-      );
-
-      final response = await repository.postEstimate(request);
-
-      expect(response, isNotNull);
-    });
-  });
-}
-</FILE>
-
-<FILE path="lib/tests/estimate_viewmodel_test.dart">
-import 'package:test/test.dart';
-import 'package:your_app/presentation/viewmodels/estimate_viewmodel.dart';
-import 'package:your_app/repository/estimate_repository.dart';
-import 'package:your_app/data/dio_client.dart';
-
-void main() {
-  group('EstimateViewModel', () {
-    late EstimateViewModel viewModel;
-
-    setUp(() {
-      final dioClient = DioClient(Dio());
-      final repository = EstimateRepository(dioClient);
-      viewModel = EstimateViewModel(repository);
-    });
-
-    test('estimateImage should update result when successful', () async {
-      await viewModel.estimateImage(Uint8List.fromList([]), {});
-
-      expect(viewModel.result, isNotNull);
-    });
-
-    test('estimateImage should handle errors', () async {
-      await expectLater(
-        () async => await viewModel.estimateImage(Uint8List.fromList([]), {}),
-        throwsException,
-      );
-    });
-  });
-}
-</FILE>
+      final
