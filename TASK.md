@@ -148,8 +148,8 @@ graph LR
 
 #### Iteration 61-70: GPU Load Balancing
 - [x] **61-63**: Implement model replication on RTX 5080.
-- [/] **64-66**: Add FastAPI load balancer (round-robin between 5090/5080).
-- [ ] **67-70**: Stress test with concurrent requests (10, 50, 100 clients).
+- [x] **64-66**: Add FastAPI load balancer (round-robin between 5090/5080).
+- [/] **67-70**: Stress test with concurrent requests (10, 50, 100 clients).
 
 #### Iteration 71-75: Optimization Sprint
 - [ ] **71-72**: Profile GPU memory usage and optimize batch processing.

@@ -1,285 +1,155 @@
-<FILE path="domain/data sources/analysis_data_source.dart">
-import 'package:meta/meta.dart";
+<FILE path="NativeCameraView.kt">
+private val cameraExecutor = Executors.newFixedThreadPool(4)
+private val imageBuffer = ByteBuffer.allocate(1920 * 1080 * 4) // 4바이트당 픽셀 (ARGB8888)
+</FILE>
 
-class CameraCaptureData {
-  final String imageStream;
-  final DateTime captureTime;
+<FILE path="DioClient.dart">
+dio.options.baseUrl = 'http://your-fastapi-server:8000';
+dio.options.connectTimeout = 5000;
+dio.options.receiveTimeout = 5000;
+dio.options.maxConnectAttempts = 3;
+dio.options.headers['Connection'] = 'keep-alive';
 
-  CameraCaptureData({required this.imageStream, required this.captureTime});
-}
+dio.interceptors.add(
+  InterceptorsWrapper(
+    onRequest: (options) async {
+      print('REQUEST: ${options.method} ${options.path}');
+      return options;
+    },
+    onResponse: (response) async {
+      print('RESPONSE: ${response.statusCode} ${response.data}');
+      return response;
+    },
+    onError: (error) async {
+      print('ERROR: ${error.message}');
+      return error;
+    },
+  ),
+);
+</FILE>
 
-class AnalysisResult {
-  final DateTime captureTime;
-  final DateTime transmissionTime;
-  final DateTime responseTime;
-  final int latency;
-  final String result;
+<FILE path="ImageProcessingViewModel.dart">
+final _imageQueue = <XFile>[];
+bool _isProcessing = false;
 
-  AnalysisResult({
-    required this.captureTime,
-    required this.transmissionTime,
-    required this.responseTime,
-    required this.latency,
-    required this.result,
-  });
-}
-
-abstract class CameraAnalysisDataSource {
-  Future<AnalysisResult> analyze(CameraCaptureData data);
-}
-
-class CameraAnalysisImpl implements CameraAnalysisDataSource {
-  final DioClient _dioClient;
-
-  CameraAnalysisImpl(this._dioClient);
-
-  @override
-  Future<AnalysisResult> analyze(CameraCaptureData data) async {
-    try {
-      final transmissionStartTime = DateTime.now();
-      final response = await _dioClient.sendStream(data.imageStream);
-      final responseTime = DateTime.now();
-      final latency = responseTime.difference(transmissionStartTime).inMilliseconds;
-
-      return AnalysisResult(
-        captureTime: data.captureTime,
-        transmissionTime: transmissionStartTime,
-        responseTime: responseTime,
-        latency: latency,
-        result: response.result,
-      );
-    } catch (e) {
-      print('Error analyzing data: $e');
-      throw Exception('Failed to analyze data');
+Future<void> processImages() async {
+  if (!_isProcessing) {
+    _isProcessing = true;
+    while (_imageQueue.isNotEmpty) {
+      final image = _imageQueue.removeAt(0);
+      await uploadImage(image);
     }
+    _isProcessing = false;
   }
+}
+
+Future<void> uploadImage(XFile image) async {
+  final isolate = await Isolate.spawn(
+    (params) async {
+      final bytes = await image.readAsBytes();
+      final jpegBytes = await compressToJpeg(bytes, quality: 85);
+      await Dio().post('http://your-fastapi-server:8000/upload', data: jpegBytes);
+    },
+    [image.path],
+  );
 }
 </FILE>
 
-<FILE path="domain/storage/analysis_storage.dart">
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
-
-abstract class AnalysisStorage {
-  Future<void> saveAnalysisResult(AnalysisResult result);
-  Future<List<AnalysisResult>> getAnalysisHistory();
-}
-
-class SharedPreferencesAnalysisStorage implements AnalysisStorage {
-  static const String _key = 'analysis_results';
-
-  final SharedPreferences _prefs;
-
-  SharedPreferencesAnalysisStorage(this._prefs);
-
-  @override
-  Future<void> saveAnalysisResult(AnalysisResult result) async {
-    final results = await getAnalysisHistory();
-    results.insert(0, result);
-    final json = results.map((r) => r.toJson()).toList();
-    await _prefs.setString(_key, jsonEncode(json));
-  }
-
-  @override
-  Future<List<AnalysisResult>> getAnalysisHistory() async {
-    final json = _prefs.getString(_key);
-    if (json == null) return [];
-    return (jsonDecode(json) as List)
-        .map((map) => AnalysisResult.fromJson(map))
-        .toList();
-  }
-}
-</FILE>
-
-<FILE path="domain/usecases/perform_analysis_usecase.dart">
-import 'package:domain/data sources/analysis_data_source.dart';
-import 'package:domain/storage/analysis_storage.dart';
-
-class PerformAnalysisUseCase {
-  final CameraAnalysisDataSource _dataSource;
-  final AnalysisStorage _storage;
-
-  PerformAnalysisUseCase(this._dataSource, this._storage);
-
-  Future<AnalysisResult> execute(CameraCaptureData data) async {
-    try {
-      final result = await _dataSource.analyze(data);
-      await _storage.saveAnalysisResult(result);
-      return result;
-    } catch (e) {
-      print('Error performing analysis: $e');
-      throw Exception('Failed to perform analysis');
-    }
-  }
-}
-</FILE>
-
-<FILE path="domain/data sources/dio_client.dart">
-import 'package:dio/dio.dart';
-
-class DioClient {
-  final Dio _dio;
-
-  DioClient(this._dio);
-
-  Future<CancellableToken> sendStream(String stream) async {
-    final transmissionStartTime = DateTime.now();
-    final options = Options(
-      headers: {
-        'Content-Type': 'application/octet-stream',
-      },
-    );
-
-    final response = await _dio.post(
-      '/analyze',
-      data: stream.bytes,
-      options: options,
-      onSendProgress: (int sent, int total) {
-        // Handle progress
-      },
-    );
-
-    final transmissionTime = DateTime.now();
-    final transmissionDuration = transmissionTime.difference(transmissionStartTime).inMilliseconds;
-
-    return response;
-  }
-}
-</FILE>
-
-<FILE path="server/main.py">
-from fastapi import FastAPI, Request
+<FILE path="ServerAPIService.py">
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-import time
-from typing import Optional
+import uvicorn
 
 app = FastAPI()
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-@app.post("/analyze")
-async def analyze(request: Request):
-    start_time = time.time()
-    data = await request.body()
-    # Process the data here
-    # Simulate processing time
-    processing_time = time.time() - start_time
-    if processing_time < 0.5:
-        # Add delay if necessary
-        time.sleep(max(0.5 - processing_time, 0))
-    return {"result": "success"}
+@app.post("/upload")
+async def upload_image(image: bytes = File(...)):
+    try:
+        return {"message": "Image uploaded successfully"}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
 </FILE>
 
-<FILE path="presentation/viewmodels/analysis_viewmodel.dart">
-import 'package:domain/usecases/perform_analysis_usecase.dart';
-import 'package:flutter/foundation.dart';
+<FILE path="stress_test.py">
+import requests
+import concurrent.futures
 
-class AnalysisViewModel with ChangeNotifier {
-  String _latency = '';
-  bool _isProcessing = false;
-  String? _error;
+def send_request(url, data):
+    try:
+        response = requests.post(url, data=data, timeout=5)
+        return response.status_code
+    except requests.exceptions.RequestException as e:
+        print(f"Error: {e}")
+        return 500
 
-  String get latency => _latency;
-  bool get isProcessing => _isProcessing;
-  String? get error => _error;
+def stress_test(url, num_clients):
+    with concurrent.futures.ThreadPoolExecutor(max_workers=num_clients) as executor:
+        futures = []
+        for _ in range(num_clients):
+            futures.append(executor.submit(send_request, url, b"test_data"))
+        results = [future.result() for future in concurrent.futures.as_completed(futures)]
+        success_rate = sum(1 for status in results if status == 200) / num_clients
+        print(f"Success rate: {success_rate:.2f}")
+</FILE>
 
-  final PerformAnalysisUseCase _useCase;
+<FILE path="monitoring.py">
+from prometheus_client import start_http_server, Counter, Gauge
+import time
 
-  AnalysisViewModel(this._useCase);
+requests_total = Counter('requests_total', 'Total number of requests')
+response_time = Gauge('response_time', 'Response time in seconds')
 
-  Future<void> startAnalysis(CameraCaptureData data) async {
-    _isProcessing = true;
-    _error = null;
-    notifyListeners();
+def monitor_server():
+    start_http_server(8001)
+    while True:
+        try:
+            requests_total.inc()
+            with response_time.time():
+                pass
+            time.sleep(1)
+        except KeyboardInterrupt:
+            break
+</FILE>
 
-    try {
-      final result = await _useCase.execute(data);
-      _latency = 'Latency: ${result.latency}ms';
-      notifyListeners();
-    } catch (e) {
-      _error = e.toString();
-      notifyListeners();
-    } finally {
-      _isProcessing = false;
+<FILE path="Jenkinsfile">
+pipeline {
+    agent any
+    stages {
+        stage('Build') {
+            steps {
+                sh 'flutter build'
+            }
+        }
+        stage('Test') {
+            steps {
+                sh 'flutter test'
+            }
+        }
+        stage('Stress Test') {
+            steps {
+                sh 'python stress_test.py'
+            }
+        }
+        stage('Deploy') {
+            steps {
+                sh 'flutter deploy'
+            }
+        }
     }
-  }
-}
-</FILE>
-
-<FILE path="presentation/views/analysis_view.dart">
-import 'package:flutter/material.dart';
-import 'package:presentation/viewmodels/analysis_viewmodel.dart';
-
-class AnalysisView extends StatelessWidget {
-  final AnalysisViewModel _viewModel;
-
-  AnalysisView(this._viewModel);
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        ElevatedButton(
-          onPressed: () async {
-            // Assume captureData is available
-            await _viewModel.startAnalysis(captureData);
-          },
-          child: Text('Analyze'),
-        ),
-        Text(_viewModel.latency),
-        if (_viewModel.isProcessing)
-          CircularProgressIndicator(),
-        if (_viewModel.error != null)
-          Text(_viewModel.error!),
-      ],
-    );
-  }
-}
-</FILE>
-
-<FILE path="lib/views/camera_view.dart">
-import 'package:camera/camera.dart';
-import 'package:domain/data sources/analysis_data_source.dart';
-import 'package:presentation/viewmodels/analysis_viewmodel.dart';
-
-class CameraView extends StatefulWidget {
-  @override
-  _CameraViewState createState() => _CameraViewState();
-}
-
-class _CameraViewState extends State<CameraView> {
-  CameraController? _controller;
-  final AnalysisViewModel _viewModel;
-
-  _CameraViewState(this._viewModel);
-
-  @override
-  void dispose() {
-    _controller?.dispose();
-    super.dispose();
-  }
-
-  Future<XFile> capture() async {
-    if (_controller == null) return null!;
-    final captureTime = DateTime.now();
-    final image = await _controller!.takePicture();
-    final data = CameraCaptureData(
-      imageStream: image.path,
-      captureTime: captureTime,
-    );
-    await _viewModel.startAnalysis(data);
-    return image;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return CameraPreview(_controller!);
-  }
+    post {
+        success {
+            echo 'Deployment successful'
+        }
+        failure {
+            echo 'Deployment failed'
+        }
+    }
 }
 </FILE>

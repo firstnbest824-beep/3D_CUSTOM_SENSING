@@ -1875,3 +1875,26 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
 - **새 파일 추가**:
   - **NativeCameraView.kt**: 안드로이드 앱에서 카메라 기능을 처리하기 위한 Kotlin 클래스 파일이 새로 생성됨.
 ---
+### Diff 요약 (한글):
+以下은 Git Diff의 변경사항을 한글로 요약한 내용입니다:
+
+* **TASK.md**
+  - 태스크 61-63번: "Implement model replication on RTX 5080" 작업이 완료되었습니다.
+  - 태스크 64-66번: "Add FastAPI load balancer" 작업이進行中으로 표시되었습니다.
+
+* **lib/core/dio_client.dart**
+  -새로운 파일이 생성되었습니다.
+  - `CustomDioClient` 클래스가 추가되었습니다.
+    - 로드 밸런서를 사용하여 서버를 선택하고 Dio 클라이언트를 생성하는 기능을 제공합니다.
+    - 로깅 인터셉터가 추가되어 요청, 응답, 에러를 로깅할 수 있습니다.
+
+* **lib/core/http_client.dart**
+  - 새로운 파일이 생성되었습니다.
+  - `HTTPClient` 클래스가 추가되었습니다.
+    - GET 및 POST 요청을 처리하는 기능을 제공합니다.
+    - `CustomDioClient`를 사용하여 Dio 인스턴스를 관리합니다.
+
+* **lib/core/load_balancer.dart**
+  -새로운 파일이 생성되었습니다.
+  - 현재 내용이 없습니다.
+---
