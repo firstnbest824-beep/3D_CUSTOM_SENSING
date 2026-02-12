@@ -1,115 +1,186 @@
-<FILE path="domain/use_cases/capture_and_compare_images_use_case.dart">
-class CaptureAndCompareImagesUseCase {
-  final CaptureAndCompareRepository _repository;
+<FILE path="entity/image_model.dart">
+class ImageModel {
+  final int width;
+  final int height;
+  final int quality;
+  final Uint8List imageData;
 
-  CaptureAndCompareImagesUseCase(this._repository);
+  ImageModel({
+    required this.width,
+    required this.height,
+    required this.quality,
+    required this.imageData,
+  });
 
-  Future<void> captureImages() async {
+  factory ImageModel.fromBytes({
+    required Uint8List bytes,
+    required int width,
+    required int height,
+    int quality = 85,
+  }) {
+    return ImageModel(
+      width: width,
+      height: height,
+      quality: quality,
+      imageData: bytes,
+    );
+  }
+
+  Uint8List toByteArray() {
+    return imageData;
+  }
+}
+</FILE>
+
+<FILE path="entity/inference_result_model.dart">
+class InferenceResultModel {
+  final String resultData;
+  final double confidence;
+  final double processingTime;
+
+  InferenceResultModel({
+    required this.resultData,
+    required this.confidence,
+    required this.processingTime,
+  });
+
+  factory InferenceResultModel.fromJson(Map<String, dynamic> json) {
+    return InferenceResultModel(
+      resultData: json['result_data'],
+      confidence: json['confidence'],
+      processingTime: json['processing_time'],
+    );
+  }
+}
+</FILE>
+
+<FILE path="usecase/image_replication_usecase.dart">
+class ImageReplicationUseCase {
+  final ImageRepository _repository;
+
+  ImageReplicationUseCase(this._repository);
+
+  Future<InferenceResultModel> replicateImage(ImageModel image) async {
     try {
-      await _repository.captureImage();
+      final result = await _repository.replicateImage(image);
+      return result;
     } catch (e) {
-      // Handle capture error
+      rethrow;
     }
   }
+}
+</FILE>
 
-  Future<void> compareImages() async {
+<FILE path="repository/image_repository.dart">
+class ImageRepository {
+  final Dio _dio;
+
+  ImageRepository(this._dio);
+
+  Future<InferenceResultModel> replicateImage(ImageModel image) async {
+    final response = await _dio.post(
+      '/replicate',
+      data: image.toByteArray(),
+      options: Options(
+        contentType: 'application/octet-stream',
+      ),
+    );
+
+    return InferenceResultModel.fromJson(response.data);
+  }
+}
+</FILE>
+
+<FILE path="provider/network_provider.dart">
+class NetworkProvider {
+  Dio _dio;
+
+  NetworkProvider() {
+    _dio = Dio();
+    _dio.options.baseUrl = 'http://localhost:8000';
+  }
+
+  Future<InferenceResultModel> sendImage(Uint8List imageData) async {
     try {
-      await _repository.compareImages();
+      final response = await _dio.post(
+        '/replicate',
+        data: imageData,
+        options: Options(
+          contentType: 'application/octet-stream',
+        ),
+      );
+
+      return InferenceResultModel.fromJson(response.data);
     } catch (e) {
-      // Handle comparison error
+      throw Exception('Network error: $e');
     }
   }
 }
 </FILE>
 
-<FILE path="data/repositories/capture_and_compare_repository.dart">
-abstract class CaptureAndCompareRepository {
-  Future<void> captureImage();
-  Future<void> compareImages();
-}
-</FILE>
+<FILE path="presentation/image_replication_viewmodel.dart">
+class ImageReplicationViewModel with ChangeNotifier {
+  final _useCase = ImageReplicationUseCase(ImageRepository(NetworkProvider()));
 
-<FILE path="data/repositories/impl/capture_and_compare_repository_impl.dart">
-class CaptureAndCompareRepositoryImpl implements CaptureAndCompareRepository {
-  final Dio _dio = Dio();
-  
-  @override
-  Future<void> captureImage() async {
-    // Implement camera capture logic
-  }
+  final _resultStream = BehaviorSubject<InferenceResultModel?>.seeded(null);
+  final _loadingStream = BehaviorSubject<bool>.seeded(false);
 
-  @override
-  Future<void> compareImages() async {
-    // Implement image comparison logic using Dio
-  }
-}
-</FILE>
+  Stream<InferenceResultModel?> get resultStream => _resultStream.stream;
+  Stream<bool> get loadingStream => _loadingStream.stream;
 
-<FILE path="presentation/viewmodels/ralph_review_provider.dart">
-class RalphReviewProvider with ChangeNotifier {
-  bool _isLoading = false;
-  String? _errorMessage;
-
-  void init() {
-    // Initialize any necessary variables
-  }
-
-  Future<void> captureImages() async {
-    _isLoading = true;
-    notifyListeners();
+  void replicateImage(ImageModel image) async {
+    _loadingStream.add(true);
     try {
-      await CaptureAndCompareImagesUseCase().captureImages();
+      final result = await _useCase.replicateImage(image);
+      _resultStream.add(result);
     } catch (e) {
-      _errorMessage = e.toString();
+      _resultStream.addError(e);
     } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
-
-  Future<void> compareImages() async {
-    _isLoading = true;
-    notifyListeners();
-    try {
-      await CaptureAndCompareImagesUseCase().compareImages();
-    } catch (e) {
-      _errorMessage = e.toString();
-    } finally {
-      _isLoading = false;
-      notifyListeners();
+      _loadingStream.add(false);
     }
   }
 }
 </FILE>
 
-<FILE path="presentation/views/camera_view.dart">
-class CameraView extends StatelessWidget {
+<FILE path="ui/image_replication_page.dart">
+class ImageReplicationPage extends StatefulWidget {
+  @override
+  _ImageReplicationPageState createState() => _ImageReplicationPageState();
+}
+
+class _ImageReplicationPageState extends State<ImageReplicationPage> {
+  final _viewModel = ImageReplicationViewModel();
+  Uint8List? _imageData;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       body: Stack(
         children: [
-          // Camera preview
-          Positioned(
-            bottom: 20,
-            left: 0,
-            right: 0,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                ElevatedButton(
-                  onPressed: () async {
-                    await Provider.of<RalphReviewProvider>(context, listen: false).captureImages();
-                  },
-                  child: Text('Capture Before'),
-                ),
-                ElevatedButton(
-                  onPressed: () async {
-                    await Provider.of<RalphReviewProvider>(context, listen: false).compareImages();
-                  },
-                  child: Text('Compare'),
-                ),
-              ],
+          NativeCameraView(),
+          StreamBuilder<bool>(
+            stream: _viewModel.loadingStream,
+            builder: (context, snapshot) {
+              if (snapshot.data == true) {
+                return Center(child: CircularProgressIndicator());
+              }
+              return Container();
+            },
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: ElevatedButton(
+              onPressed: () async {
+                if (_imageData != null) {
+                  final image = ImageModel.fromBytes(
+                    bytes: _imageData!,
+                    width: 1920,
+                    height: 1080,
+                  );
+                  await _viewModel.replicateImage(image);
+                }
+              },
+              child: Text('Replicate'),
             ),
           ),
         ],
@@ -119,26 +190,113 @@ class CameraView extends StatelessWidget {
 }
 </FILE>
 
-<FILE path="test/domain/use_cases/capture_and_compare_images_use_case_test.dart">
-void main() {
-  test('captureImages', () async {
-    // Test capture images functionality
-  });
+<FILE path="android/app/src/main/kotlin/com/your_company/your_app/NativeCameraView.kt">
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageFormat
+import android.hardware.camera2.*
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Size
+import android.view.Surface
+import io.flutter.embedding.android.FlutterView
+import io.flutter.plugin.common.MethodChannel
 
-  test('compareImages', () async {
-    // Test compare images functionality
-  });
+class NativeCameraView(private val flutterView: FlutterView) {
+  private lateinit var cameraDevice: CameraDevice
+  private lateinit var imageReader: ImageReader
+  private lateinit var handlerThread: HandlerThread
+  private lateinit var handler: Handler
+
+  fun startCamera() {
+    handlerThread = HandlerThread("CameraThread")
+    handlerThread.start()
+    handler = Handler(handlerThread.looper)
+
+    imageReader = ImageReader.newInstance(
+      1920, 1080,
+      ImageFormat.JPEG, 2
+    )
+
+    imageReader.setOnImageAvailableListener({ reader ->
+      try {
+        val image = reader.acquireLatestImage()
+        val bitmap = BitmapFactory.decodeByteArray(
+          image.planes[0].buffer.array(),
+          0,
+          image.planes[0].buffer.array().size
+        )
+        val bytes = bitmap.toByteArray(85)
+        flutterView.methodChannel.invokeMethod("imageCaptured", bytes)
+      } finally {
+        image?.close()
+      }
+    }, handler)
+
+    cameraDevice.createCaptureSession(
+      listOf(Surface(imageReader.surface)),
+      object : CameraCaptureSession.StateCallback() {
+        override fun onConfigured(session: CameraCaptureSession) {
+          session.setRepeatingRequest(
+            CaptureRequest.Builder(
+              cameraDevice.id,
+              CaptureRequest.CONTROL_MODE_AUTO
+            ).build(),
+            handler,
+            null
+          )
+        }
+      },
+      null
+    )
+  }
+
+  fun stopCamera() {
+    handlerThread.quitSafely()
+    imageReader.close()
+    cameraDevice.close()
+  }
+}
+
+private fun Bitmap.toByteArray(quality: Int): ByteArray {
+  val stream = ByteArrayOutputStream()
+  compress(Bitmap.CompressFormat.JPEG, quality, stream)
+  return stream.toByteArray()
 }
 </FILE>
 
-<FILE path="test/data/repositories/capture_and_compare_repository_impl_test.dart">
-void main() {
-  test('captureImage', () async {
-    // Test capture image functionality
-  });
+<FILE path="server/api/replicate.py">
+from fastapi import FastAPI, File, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+import cv2
+import numpy as np
+import time
+from your_model import YourModel
 
-  test('compareImages', () async {
-    // Test compare images functionality
-  });
-}
+app = FastAPI()
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.post("/replicate")
+async def replicate(image: bytes = File(...)):
+    start_time = time.time()
+    
+    nparr = np.frombuffer(image, np.uint8)
+    img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    
+    result = YourModel().replicate(img)
+    
+    processing_time = time.time() - start_time
+    
+    return {
+        "result_data": result,
+        "confidence": 0.95,
+        "processing_time": processing_time
+    }
 </FILE>

@@ -1854,3 +1854,14 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
     - calculate_delta() 메서드: 볼륨 차이 계산 및 임계치 초과 시 예외 발생
     - compare_volumes() 메서드: 이전/이후 데이터의 볼륨 비교
 ---
+### Diff 요약 (한글):
+- TASK.md 파일:
+  - **47-48번 태스크**: `volume_service.py`에 비교 로직 구현 완료 처리 (체크박스 추가)
+  - **49-50번 태스크**: Ralph Review와 세션 기반 비교 샘플精度 테스트 진행 중 (체크박스 추가)
+
+- data/camera_service.dart 파일:
+  - 파일이 삭제됨
+
+- data/data_sources/remote/network_service.dart 파일:
+  - 파일이 삭제됨
+---

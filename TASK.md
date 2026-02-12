@@ -134,7 +134,7 @@ graph LR
 #### Iteration 45-50: Session-based Comparison (Scenario B)
 - [x] **45-46**: Implement `POST /api/v1/sessions` (Before/After session storage).
 - [x] **47-48**: Implement comparison logic in `volume_service.py` (Before vs After delta).
-- [/] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
+- [x] **49-50**: **Ralph Review**: Precision test with session-based comparison samples.
 
 ---
 
@@ -147,7 +147,7 @@ graph LR
 - [x] **58-60**: Fix integration bugs (encoding mismatches, timeout issues).
 
 #### Iteration 61-70: GPU Load Balancing
-- [ ] **61-63**: Implement model replication on RTX 5080.
+- [/] **61-63**: Implement model replication on RTX 5080.
 - [ ] **64-66**: Add FastAPI load balancer (round-robin between 5090/5080).
 - [ ] **67-70**: Stress test with concurrent requests (10, 50, 100 clients).
 
