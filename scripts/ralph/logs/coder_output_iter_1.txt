@@ -1,70 +1,174 @@
-<FILE path="android/app/src/main/kotlin/com/yourcompany/yourapp/NativeCameraView.kt">
-import android.graphics.ImageFormat
-import android.media.Image
-import android.media.ImageReader
-import android.os.Handler
-import android.os.HandlerThread
-import android.util.Size
-import io.flutter.embedding.android.FlutterView
-import io.flutter.plugin.common.MethodChannel
-import java.nio.ByteBuffer
+<FILE path="lib/services/session_service.dart">
+import 'package:dio/dio.dart';
+import 'package:riverpod/riverpod.dart';
+import 'package:base64/base64.dart';
+import 'package:image/image.dart' as img;
 
-class NativeCameraView(private val flutterView: FlutterView) {
-    private lateinit var imageReader: ImageReader
-    private lateinit var handlerThread: HandlerThread
-    private lateinit var handler: Handler
-    private val methodChannel = MethodChannel(flutterView, "camera_channel")
+class SessionService {
+  final Dio _dio;
 
-    fun initializeCamera() {
-        handlerThread = HandlerThread("CameraThread")
-        handlerThread.start()
-        handler = Handler(handlerThread.looper)
+  SessionService(this._dio);
 
-        imageReader = ImageReader.newInstance(
-            1920, 1080,
-            ImageFormat.JPEG, 2
-        ).apply {
-            setOnImageAvailableListener({ image ->
-                try {
-                    val buffer = image.planes[0].buffer
-                    val bytes = ByteArray(buffer.remaining)
-                    buffer.get(bytes)
-                    methodChannel.invokeMethod("sendImage", bytes)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                } finally {
-                    image.close()
-                }
-            }, handler)
-        }
+  Future<SessionResponse> createSession(
+    String imageData,
+  ) async {
+    // Validate input
+    if (!isValidImage(imageData)) {
+      throw SessionError('Invalid image format');
     }
 
-    fun capture() {
-        try {
-            val captureRequest = cameraDevice.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
-            captureRequest.set(CaptureRequest.JPEG_QUALITY, 85)
+    // Base64 encoding
+    final bytes = img.decodeImage(imageData);
+    final base64Image = base64Encode(bytes);
 
-            val readerSurface = imageReader.surface
-            captureRequest.addTarget(readerSurface)
+    try {
+      final response = await _dio.post(
+        '/api/v1/sessions',
+        data: {'image': base64Image},
+        options: Options(
+          headers: {
+            'Authorization': 'Bearer ${await getToken()}',
+          },
+        ),
+      );
 
-            cameraDevice.createCaptureSession(
-                listOf(readerSurface),
-                object : CameraCaptureSession.StateCallback() {
-                    override fun onConfigured(session: CameraCaptureSession) {
-                        session.capture(captureRequest.build(), null, handler)
-                    }
-                },
-                null
-            )
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
+      return SessionResponse(
+        sessionId: response.data['sessionId'],
+        expiresAt: response.data['expiresAt'],
+      );
+    } on DioError catch (e) {
+      if (e.response != null) {
+        throw SessionError(e.response!.data['message']);
+      } else {
+        throw SessionError('Network error');
+      }
     }
+  }
 
-    fun onDestroy() {
-        cameraDevice?.close()
-        imageReader?.close()
-        handlerThread?.quitSafely()
+  bool isValidImage(String imageData) {
+    // Implement image validation logic
+    return true;
+  }
+}
+
+class SessionResponse {
+  final String sessionId;
+  final String expiresAt;
+
+  SessionResponse({required this.sessionId, required this.expiresAt});
+}
+
+class SessionError implements Exception {
+  final String message;
+
+  SessionError(this.message);
+}
+</FILE>
+
+<FILE path="lib/providers/session_provider.dart">
+import 'package:riverpod/riverpod.dart';
+import 'package:session_service.dart';
+
+final sessionProvider = FutureProvider<SessionResponse>((ref) async {
+  final image = ref.read(imageProvider);
+  final sessionService = SessionService(Dio());
+
+  return await sessionService.createSession(image);
+});
+
+final isLoadingProvider = StateProvider<bool>((ref) => false);
+</FILE>
+
+<FILE path="lib/utils/security_utils.dart">
+import 'package:crypto/crypto.dart';
+
+class SecurityUtils {
+  static void validateToken(String token) {
+    // Implement token validation logic
+  }
+
+  static String generateChecksum(String data) {
+    final bytes = utf8.encode(data);
+    final checksum = sha256.convert(bytes).toString();
+    return checksum;
+  }
+}
+</FILE>
+
+<FILE path="lib/models/session_model.dart">
+class Session {
+  final String sessionId;
+  final String expiresAt;
+
+  Session({required this.sessionId, required this.expiresAt});
+
+  factory Session.fromJson(Map<String, dynamic> json) {
+    return Session(
+      sessionId: json['sessionId'],
+      expiresAt: json['expiresAt'],
+    );
+  }
+}
+</FILE>
+
+<FILE path="lib/interceptors/auth_interceptor.dart">
+import 'package:dio/dio.dart';
+import 'package:secure_storage.dart';
+
+class AuthInterceptor with Interceptor {
+  @override
+  Future<void> onRequest(
+    RequestOptions options,
+    RequestInterceptorHandler handler,
+  ) async {
+    final token = await SecureStorage().read('authToken');
+    if (token != null) {
+      options.headers['Authorization'] = 'Bearer $token';
     }
+    handler.next(options);
+  }
+}
+</FILE>
+
+<FILE path="lib/helpers/image_helper.dart">
+import 'package:image/image.dart' as img;
+
+class ImageHelper {
+  static Future<String> processImage(String imagePath) async {
+    final image = await img.decodeImage(imagePath);
+    final processedImage = img.encodePng(image);
+    return base64Encode(processedImage);
+  }
+}
+</FILE>
+
+<FILE path="lib/helpers/http_helper.dart">
+import 'package:dio/dio.dart';
+
+class HttpHelper {
+  static Dio createSecureClient() {
+    final dio = Dio();
+    dio.options.baseUrl = 'https://your-api.com/api/v1';
+    dio.interceptors.add(AuthInterceptor());
+    return dio;
+  }
+}
+</FILE>
+
+<FILE path="lib/helpers/error_handler.dart">
+import 'package:dio/dio.dart';
+
+class ErrorHandler {
+  static void handleDioError(DioError error) {
+    if (error.type == DioErrorType.connectTimeout) {
+      throw SessionError('Connection timeout');
+    } else if (error.type == DioErrorType.receiveTimeout) {
+      throw SessionError('Receive timeout');
+    } else if (error.type == DioErrorType.response) {
+      throw SessionError(error.response!.data['message']);
+    } else {
+      throw SessionError('Unknown error');
+    }
+  }
 }
 </FILE>

@@ -207,8 +207,8 @@ get_next_task() {
 mark_task_done() {
   local line_num="$1"
   
-  # Replace "- [ ]" with "- [x]" on the specific line
-  sed -i "${line_num}s/- \[ \]/- [x]/" "$TASK_FILE"
+  # Replace "- [ ]" or "- [/]" with "- [x]" on the specific line
+  sed -i -E "${line_num}s/- \\[( |\/)\\]/- [x]/" "$TASK_FILE"
   log "INFO" "✅ TASK.md Line $line_num 완료 표시"
 }
 
