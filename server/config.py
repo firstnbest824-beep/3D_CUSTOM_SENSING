@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     # ─── CORS ───
     ALLOWED_ORIGINS: list[str] = ["*"]
 
+    # ─── Database ───
+    DATABASE_URL: str = "postgresql://user:password@localhost:5432/database_name"
+
     class Config:
         env_file = ".env"
 

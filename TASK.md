@@ -167,7 +167,7 @@ graph LR
 - [/] **82-85**: Add user authentication (JWT) for multi-tenant support.
 
 #### Iteration 86-95: Machine Learning Enhancement
-- [ ] **86-88**: Collect training data (labeled blockage examples).
+- [/] **86-88**: Collect training data (labeled blockage examples).
 - [ ] **89-92**: Train custom CNN for blockage classification (supplement heuristic).
 - [ ] **93-95**: A/B test heuristic vs. ML model.
 

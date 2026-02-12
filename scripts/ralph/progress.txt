@@ -2007,3 +2007,16 @@ ERROR: R1 엔진 연결 실패 (endpoint: http://localhost:8000/v1)
   -새 파일 생성: 역사적 데이터 리포지토리 구현 파일.
   -기능: Dio를 사용한 역사적 데이터 가져오기 기능 구현(시작일과 종료일 기준 데이터 조회).
 ---
+### Diff 요약 (한글):
+- **TASK.md**
+  - 태스크 79-81번: histórical data API 구현이 완료됨.
+  - 태스크 82-85번: 사용자 인증(JWT)을 위한 작업이進行中.
+
+- **entities/user_entity.dart**
+  - 새로운 파일 생성: 사용자 데이터를 관리할 `UserEntity` 클래스 추가.
+  - JWT 토큰 관리를 위한 `TokenEntity` 클래스 추가.
+
+- **frameworks/network/api/auth_api.dart**
+  - 새로운 파일 생성: 인증 관련 API 요청을 처리할 `AuthenticationApi` 클래스 추가.
+  - 로그인 및 회원가입 기능을 위한 메서드 구현.
+---
