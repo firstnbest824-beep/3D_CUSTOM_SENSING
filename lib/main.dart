@@ -1,11 +1,25 @@
-void main() {
-  // Initialize necessary services and providers
-  final dio = Dio();
-  final remoteDataSource = ThroughputRemoteDataSource(dio);
-  final localDataSource = ThroughputLocalDataSource();
-  final repository = ThroughputRepositoryImpl(remoteDataSource, localDataSource);
-  final useCase = MeasureThroughputUseCase(repository);
-  final provider = ThroughputProvider(useCase);
+import 'package:flutter/material.dart';
 
-  // Add provider to the app
+import 'features/scan/presentation/scan_screen.dart';
+
+void main() {
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Rain Gutter Scanner UI',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorSchemeSeed: Colors.blue,
+        useMaterial3: true,
+        brightness: Brightness.dark,
+      ),
+      home: const ScanScreen(),
+    );
+  }
 }

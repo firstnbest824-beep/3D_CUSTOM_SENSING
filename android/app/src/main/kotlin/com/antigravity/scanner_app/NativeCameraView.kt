@@ -46,6 +46,7 @@ class NativeCameraView(
     private var backgroundHandler: Handler? = null
     
     private var isAELocked = false
+    private var captureResult: MethodChannel.Result? = null
 
     init {
         methodChannel.setMethodCallHandler(this)
@@ -99,8 +100,14 @@ class NativeCameraView(
     @SuppressLint("MissingPermission")
     private fun openCamera() {
         val manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+        if (ActivityCompat.checkSelfPermission(context, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            Log.e("NativeCameraView", "Camera permission not granted")
+            textureView.postDelayed({ openCamera() }, 1000)
+            return
+        }
         try {
             val cameraId = manager.cameraIdList[0] // Back camera
+            Log.i("NativeCameraView", "Opening camera id=$cameraId")
             
             // Setup ImageReader for JPEG capture
             imageReader = ImageReader.newInstance(1920, 1080, ImageFormat.JPEG, 2)
@@ -109,19 +116,24 @@ class NativeCameraView(
             manager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
                     cameraDevice = camera
+                    Log.i("NativeCameraView", "Camera opened")
                     createCameraPreviewSession()
                 }
                 override fun onDisconnected(camera: CameraDevice) {
+                    Log.w("NativeCameraView", "Camera disconnected")
                     camera.close()
                     cameraDevice = null
                 }
                 override fun onError(camera: CameraDevice, error: Int) {
+                    Log.e("NativeCameraView", "Camera error code=$error")
                     camera.close()
                     cameraDevice = null
                 }
             }, backgroundHandler)
         } catch (e: CameraAccessException) {
             Log.e("NativeCameraView", "Camera Access Exception", e)
+        } catch (e: SecurityException) {
+            Log.e("NativeCameraView", "Security Exception while opening camera", e)
         }
     }
 
@@ -138,6 +150,7 @@ class NativeCameraView(
                 override fun onConfigured(session: CameraCaptureSession) {
                     if (cameraDevice == null) return
                     captureSession = session
+                    Log.i("NativeCameraView", "Preview session configured")
                     updatePreview()
                 }
                 override fun onConfigureFailed(session: CameraCaptureSession) {

@@ -1,173 +1,587 @@
 import 'dart:ui' as dart_ui;
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:permission_handler/permission_handler.dart';
-import 'package:scanner_app/core/native/camera_controller.dart';
-import 'package:scanner_app/core/native/native_camera_view.dart';
-import 'package:scanner_app/core/services/motion_service.dart';
-import 'package:scanner_app/features/scan/domain/entities/scan_session.dart';
-import 'package:scanner_app/features/scan/presentation/providers/scan_controller.dart';
-import 'package:scanner_app/features/scan/presentation/widgets/scan_overlay.dart';
+import 'dart:io' show Platform;
 
-class ScanScreen extends ConsumerStatefulWidget {
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+
+import '../../../depth/depth_provider.dart';
+import '../../../geometry/clean_model_estimator.dart';
+import '../../../geometry/dirty_grid_builder.dart';
+import '../../../geometry/dirty_rim_projector.dart';
+import '../../../geometry/dirty_volume_estimator.dart';
+import '../../../geometry/math_vec3.dart';
+import '../../../scan/scan_data.dart';
+import '../../../scan/scan_phase.dart';
+
+class ScanScreen extends StatefulWidget {
   const ScanScreen({super.key});
 
   @override
-  ConsumerState<ScanScreen> createState() => _ScanScreenState();
+  State<ScanScreen> createState() => _ScanScreenState();
 }
 
-class _ScanScreenState extends ConsumerState<ScanScreen> {
-  bool _hasPermission = false;
-  NativeCameraController? _nativeController;
+class _ScanScreenState extends State<ScanScreen>
+    with SingleTickerProviderStateMixin {
+  static const bool _useArCoreCameraPreview = true;
+  bool _isCapturing = false;
   bool _isLocked = false;
+  bool _isComplete = false;
+  double? _estimatedVolumeCm3;
+  final ScanData _scanData = ScanData();
+
+  late final AnimationController _pulseController;
+  late final DepthProvider _depthProvider;
+  late final CleanModelEstimator _cleanModelEstimator;
+  late final DirtyRimProjector _dirtyRimProjector;
+  late final DirtyGridBuilder _dirtyGridBuilder;
+  late final DirtyVolumeEstimator _dirtyVolumeEstimator;
+  bool _cameraLayerLogged = false;
+
+  bool get _isBeforeCaptured => _scanData.dirtyPointsWorld.isNotEmpty;
+  double? get _estimatedVolume => _estimatedVolumeCm3;
+  double get debugDirtyVolumeCm3 => _scanData.dirtyVolumeCm3 ?? 0.0;
+  double get debugCoverage => _scanData.dirtyGrid?.coverage ?? 0.0;
+
+  @visibleForTesting
+  void debugOverrideCoverageAndVolume({
+    required double coverage,
+    required double dirtyVolumeCm3,
+  }) {
+    _scanData.dirtyGrid = HeightGrid(
+      delta: 0.01,
+      nx: 10,
+      ny: 10,
+      minD: List<double>.filled(100, double.infinity),
+      filledCells: 0,
+      coverage: coverage,
+      minMinD: null,
+      meanMinD: null,
+      maxMinD: null,
+    );
+    _scanData.dirtyVolumeCm3 = dirtyVolumeCm3;
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Map<String, double> _sampleZStats(List<Vec3> points) {
+    if (points.isEmpty) {
+      return <String, double>{'min': 0, 'max': 0, 'mean': 0};
+    }
+    final int n = points.length < 100 ? points.length : 100;
+    double minZ = points.first.z;
+    double maxZ = points.first.z;
+    double sum = 0;
+    for (int i = 0; i < n; i++) {
+      final double z = points[i].z;
+      if (z < minZ) {
+        minZ = z;
+      }
+      if (z > maxZ) {
+        maxZ = z;
+      }
+      sum += z;
+    }
+    return <String, double>{'min': minZ, 'max': maxZ, 'mean': sum / n};
+  }
 
   @override
   void initState() {
     super.initState();
-    _checkPermission();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1200),
+    )..repeat(reverse: true);
+
+    _depthProvider = MockDepthProvider();
+    _cleanModelEstimator = const CleanModelEstimator();
+    _dirtyRimProjector = const DirtyRimProjector();
+    _dirtyGridBuilder = const DirtyGridBuilder();
+    _dirtyVolumeEstimator = const DirtyVolumeEstimator();
   }
 
-  Future<void> _checkPermission() async {
-    final status = await Permission.camera.request();
-    // Also request storage just in case, though app-specific storage doesn't explicit permission on clean installs usually
-    // await Permission.storage.request(); 
-    setState(() {
-      _hasPermission = status.isGranted;
-    });
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
   }
 
-  void _onCapturePressed(bool isMoving) async {
-    if (isMoving) {
-       ScaffoldMessenger.of(context).showSnackBar(
-         const SnackBar(content: Text('Hold still to capture!'), backgroundColor: Colors.red, duration: Duration(milliseconds: 500)),
-       );
-       return;
+  Future<void> _capture() async {
+    if (_isCapturing || _isComplete) {
+      return;
     }
 
-    if (_nativeController == null) return;
+    setState(() {
+      _isCapturing = true;
+    });
+
     try {
-      final path = await _nativeController!.takePicture();
-      if (path != null) {
-        await ref.read(scanControllerProvider.notifier).capturePhoto(path);
-        if (mounted) {
-           ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Photo saved'), duration: Duration(milliseconds: 500)),
-           );
-        }
+      await Future.wait(<Future<void>>[
+        _runPipelineByStep(),
+        Future<void>.delayed(const Duration(milliseconds: 700)),
+      ]);
+    } catch (e) {
+      debugPrint('Capture pipeline failed: $e');
+    } finally {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _isCapturing = false;
+      });
+    }
+  }
+
+  Future<void> _runPipelineByStep() async {
+    if (!_isBeforeCaptured) {
+      await _captureDirty();
+      return;
+    }
+
+    await _captureCleanAndCompute();
+  }
+
+  Future<void> _captureDirty() async {
+    final points = await _depthProvider.capturePointsWorld(
+      phase: ScanPhase.beforeDirty,
+      maxPoints: 9000,
+    );
+    _scanData.dirtyPointsWorld = List<Vec3>.from(points);
+    _scanData.dirtyPrep = null;
+    _scanData.dirtyGrid = null;
+    _scanData.dirtyVolumeCm3 = null;
+    _estimatedVolumeCm3 = null;
+    _isComplete = false;
+
+    if (kDebugMode) {
+      final stats = _sampleZStats(_scanData.dirtyPointsWorld);
+      final debugProvider = _depthProvider is MockDepthProvider
+          ? _depthProvider
+          : null;
+      debugPrint(
+        '[A] phase=${ScanPhase.beforeDirty} dirtyCount=${_scanData.dirtyPointsWorld.length} '
+        'z(min=${stats['min']!.toStringAsFixed(5)}, '
+        'max=${stats['max']!.toStringAsFixed(5)}, '
+        'mean=${stats['mean']!.toStringAsFixed(5)}) '
+        'seed=${debugProvider?.lastSeed} captureIndex=${debugProvider?.captureIndex}',
+      );
+    }
+
+    if (_scanData.cleanModel != null) {
+      _buildDirtyPrepAndGrid(trigger: 'A');
+    } else if (kDebugMode) {
+      debugPrint('[A-PREP] skipped: cleanModel is null (Part2 expected path)');
+    }
+
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+  }
+
+  Future<void> _captureCleanAndCompute() async {
+    final points = await _depthProvider.capturePointsWorld(
+      phase: ScanPhase.afterClean,
+      maxPoints: 9000,
+    );
+    _scanData.cleanPointsWorld = List<Vec3>.from(points);
+
+    if (kDebugMode) {
+      final stats = _sampleZStats(_scanData.cleanPointsWorld);
+      final debugProvider = _depthProvider is MockDepthProvider
+          ? _depthProvider
+          : null;
+      debugPrint(
+        '[B] cleanCount=${_scanData.cleanPointsWorld.length} '
+        'phase=${ScanPhase.afterClean} '
+        'z(min=${stats['min']!.toStringAsFixed(5)}, '
+        'max=${stats['max']!.toStringAsFixed(5)}, '
+        'mean=${stats['mean']!.toStringAsFixed(5)}) '
+        'seed=${debugProvider?.lastSeed} captureIndex=${debugProvider?.captureIndex}',
+      );
+    }
+
+    try {
+      final model = await _cleanModelEstimator.estimate(_scanData.cleanPointsWorld);
+      _scanData.cleanModel = model;
+      _estimatedVolumeCm3 = 0;
+      _isComplete = true;
+
+      if (kDebugMode) {
+        final area = model.sizeX * model.sizeY;
+        final fullM3 = area * model.dFull;
+        debugPrint(
+          '[C] sizeX=${model.sizeX.toStringAsFixed(4)} sizeY=${model.sizeY.toStringAsFixed(4)} '
+          'dFull=${model.dFull.toStringAsFixed(4)} area=${area.toStringAsFixed(6)} '
+          'fullVolumeM3=${fullM3.toStringAsFixed(6)}',
+        );
+        debugPrint(
+          '[C] rimPlane(n=${model.rimPlane.n}, d=${model.rimPlane.d.toStringAsFixed(6)}) '
+          'bottomPlane(d=${model.bottomPlane.d.toStringAsFixed(6)})',
+        );
+        final dot = model.rimPlane.n.dot(model.bottomPlane.n);
+        debugPrint('[C] rimBottomDot=${dot.toStringAsFixed(6)} (parallelity check)');
+      }
+      if (_scanData.dirtyPointsWorld.isNotEmpty) {
+        _buildDirtyPrepAndGrid(trigger: 'C-POST');
+      } else if (kDebugMode) {
+        debugPrint('[C-POST] skipped: no dirtyPointsWorld to post-process');
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      debugPrint(
+        '[C] CLEAN model estimation failed: $e',
+      );
+      _scanData.cleanModel = null;
+      _estimatedVolumeCm3 = 0;
+      _isComplete = true;
+    }
+
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+  }
+
+  void _reset() {
+    if (kDebugMode) {
+      debugPrint(
+        '[R] before reset dirty=${_scanData.dirtyPointsWorld.length} '
+        'clean=${_scanData.cleanPointsWorld.length} hasCleanModel=${_scanData.cleanModel != null} '
+        'hasDirtyPrep=${_scanData.dirtyPrep != null} hasDirtyGrid=${_scanData.dirtyGrid != null} '
+        'hasDirtyVol=${_scanData.dirtyVolumeCm3 != null}',
+      );
+    }
+    _scanData.reset();
+    if (_depthProvider is ResettableDepthProvider) {
+      (_depthProvider as ResettableDepthProvider).reset();
+    }
+
+    setState(() {
+      _isCapturing = false;
+      _isComplete = false;
+      _estimatedVolumeCm3 = null;
+    });
+    if (kDebugMode) {
+      debugPrint(
+        '[R] after reset dirty=${_scanData.dirtyPointsWorld.length} '
+        'clean=${_scanData.cleanPointsWorld.length} hasCleanModel=${_scanData.cleanModel != null} '
+        'hasDirtyPrep=${_scanData.dirtyPrep != null} hasDirtyGrid=${_scanData.dirtyGrid != null} '
+        'hasDirtyVol=${_scanData.dirtyVolumeCm3 != null}',
+      );
+    }
+  }
+
+  void _buildDirtyPrepAndGrid({required String trigger}) {
+    final model = _scanData.cleanModel;
+    if (model == null) {
+      if (kDebugMode) {
+        debugPrint('[$trigger-PREP] skipped: cleanModel is null');
       }
+      return;
+    }
+    final prep = _dirtyRimProjector.project(
+      dirtyPointsWorld: _scanData.dirtyPointsWorld,
+      rimPlane: model.rimPlane,
+      sizeX: model.sizeX,
+      sizeY: model.sizeY,
+      dFull: model.dFull,
+    );
+    _scanData.dirtyPrep = prep;
+    final grid = _dirtyGridBuilder.build(
+      projected: prep.projected,
+      sizeX: model.sizeX,
+      sizeY: model.sizeY,
+    );
+    _scanData.dirtyGrid = grid;
+    final volumeCm3 = _dirtyVolumeEstimator.estimateVolumeCm3(
+      grid: grid,
+      dFull: model.dFull,
+    );
+    _scanData.dirtyVolumeCm3 = volumeCm3;
+    if (kDebugMode) {
+      debugPrint(
+        '[$trigger-PREP] created usable=${prep.usablePoints}/${prep.totalInputPoints} '
+        'ratio=${prep.usableRatio.toStringAsFixed(4)}',
+      );
+      debugPrint(
+        '[$trigger-GRID] created nx=${grid.nx} ny=${grid.ny} filled=${grid.filledCells} '
+        'coverage=${grid.coverage.toStringAsFixed(4)}',
+      );
+      debugPrint('[$trigger-VOL] stored dirtyVolumeCm3=${volumeCm3.toStringAsFixed(1)}');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final session = ref.watch(scanControllerProvider);
-    final motionService = ref.watch(motionServiceProvider);
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          _buildCameraLayer(),
+          _buildTopBar(),
+          if (!_isCapturing && _estimatedVolume == null) _buildStepGuide(),
+          if (_isCapturing) _buildLoadingOverlay(),
+          if (_estimatedVolume != null) _buildResultOverlay(),
+          if (_estimatedVolume == null && !_isCapturing)
+            Positioned(
+              bottom: 0,
+              left: 0,
+              right: 0,
+              child: _buildBottomControls(),
+            ),
+        ],
+      ),
+    );
+  }
 
-    if (!_hasPermission) {
-      return const Scaffold(
-        body: Center(child: Text('Camera permission required')),
+  Widget _buildCameraLayer() {
+    if (!kIsWeb && Platform.isAndroid) {
+      final String viewType = _useArCoreCameraPreview
+          ? 'arcore-camera-view'
+          : 'native-camera-view';
+      if (kDebugMode && !_cameraLayerLogged) {
+        _cameraLayerLogged = true;
+        debugPrint('[CAMERA] Using Android PlatformView $viewType');
+      }
+      return Positioned.fill(
+        child: AndroidView(
+          viewType: viewType,
+          layoutDirection: TextDirection.ltr,
+        ),
       );
     }
 
-    return StreamBuilder<bool>(
-      stream: motionService.isMovingStream,
-      initialData: false,
-      builder: (context, snapshot) {
-        final isMoving = snapshot.data ?? false;
+    return _buildMockCamera();
+  }
 
-        return Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            children: [
-              // 1. Camera Layer
-              NativeCameraView(
-                onCreated: (controller) {
-                  _nativeController = controller;
-                },
-              ),
-              
-              // 2. AR Overlay (Only when scanning)
-              if (session?.status == ScanStatus.scanningBefore || session?.status == ScanStatus.scanningAfter)
-                const Positioned.fill(child: ScanOverlay()),
+  Widget _buildMockCamera() {
+    return Positioned.fill(
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Color(0xFF1E293B),
+              Color(0xFF0F172A),
+            ],
+          ),
+        ),
+        child: Center(
+          child: Text(
+            'CAMERA PREVIEW (UI MOCK)',
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.5),
+              letterSpacing: 2,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-              // 2.5 Motion Warning
-              if (isMoving && (session?.status == ScanStatus.scanningBefore || session?.status == ScanStatus.scanningAfter))
-                Center(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withOpacity(0.8),
-                      borderRadius: BorderRadius.circular(20),
+  Widget _buildTopBar() {
+    final stepText = !_isBeforeCaptured
+        ? 'Step 1 of 2'
+        : _estimatedVolume == null
+            ? 'Step 2 of 2'
+            : 'Complete';
+
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: ClipRRect(
+        child: BackdropFilter(
+          filter: dart_ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: Container(
+            padding: EdgeInsets.fromLTRB(
+              20,
+              MediaQuery.of(context).padding.top + 8,
+              20,
+              16,
+            ),
+            color: Colors.black.withValues(alpha: 0.3),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'RAIN GUTTER SCAN',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.2,
+                      ),
                     ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
+                    const SizedBox(height: 4),
+                    Text(
+                      stepText,
+                      style: const TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
+                  ],
+                ),
+                GestureDetector(
+                  onTap: () {
+                    setState(() {
+                      _isLocked = !_isLocked;
+                    });
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: _isLocked
+                          ? Colors.orange.withValues(alpha: 0.8)
+                          : Colors.white10,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _isLocked ? Colors.orange : Colors.white24,
+                        width: 1,
+                      ),
+                    ),
+                    child: Row(
                       children: [
-                        Icon(Icons.warning_amber_rounded, color: Colors.white),
-                        SizedBox(width: 8),
-                        Text("HOLD STILL", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+                        Icon(
+                          _isLocked ? Icons.lock : Icons.lock_open,
+                          color: Colors.white,
+                          size: 14,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          _isLocked ? 'LOCKED' : 'AUTO',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-              // 3. UI Layer
-              SafeArea(
-                child: Column(
-                  children: [
-                    _buildTopBar(session),
-                    const Spacer(),
-                    _buildBottomControls(session, isMoving),
-                  ],
+  Widget _buildStepGuide() {
+    final isBefore = !_isBeforeCaptured;
+    final text = isBefore ? 'Capture BEFORE cleaning' : 'Capture AFTER cleaning';
+    final color = isBefore ? Colors.blue : Colors.green;
+
+    return Positioned(
+      top: MediaQuery.of(context).padding.top + 80,
+      left: 20,
+      right: 20,
+      child: AnimatedBuilder(
+        animation: _pulseController,
+        builder: (context, child) {
+          return Opacity(
+            opacity: 0.6 + _pulseController.value * 0.4,
+            child: child,
+          );
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.15),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: color.withValues(alpha: 0.4)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                isBefore ? Icons.camera_alt : Icons.cleaning_services,
+                color: color,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                text,
+                style: TextStyle(
+                  color: color,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
                 ),
               ),
-              
-              // 4. Upload Overlay
-              if (session?.status == ScanStatus.completed)
-                _buildUploadOverlay(session!),
             ],
           ),
-        );
-      }
+        ),
+      ),
     );
   }
 
-  Widget _buildTopBar(ScanSession? session) {
-    String title = "Ready";
-    if (session != null) {
-       switch(session.status) {
-         case ScanStatus.idle: title = "Ready"; break;
-         case ScanStatus.scanningBefore: title = "Scanning: BEFORE (${session.beforePhotos.length})"; break;
-         case ScanStatus.reviewBefore: title = "Review: BEFORE"; break;
-         case ScanStatus.scanningAfter: title = "Scanning: AFTER (${session.afterPhotos.length})"; break;
-         case ScanStatus.reviewAfter: title = "Review: AFTER"; break;
-         case ScanStatus.completed: title = "Session Complete"; break;
-       }
-    }
+  Widget _buildBottomControls() {
+    final isBefore = !_isBeforeCaptured;
 
     return ClipRRect(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
       child: BackdropFilter(
-        filter: dart_ui.ImageFilter.blur(sigmaX: 10.0, sigmaY: 10.0),
+        filter: dart_ui.ImageFilter.blur(sigmaX: 15, sigmaY: 15),
         child: Container(
-          padding: const EdgeInsets.all(16),
-          color: Colors.black.withOpacity(0.3),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          padding: const EdgeInsets.fromLTRB(30, 25, 30, 50),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.5),
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.1)),
+            ),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-               Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-               // Settings or other icons could go here
-               if (session != null && (session.status == ScanStatus.scanningBefore || session.status == ScanStatus.scanningAfter))
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4)),
-                    child: Text(
-                      _isLocked ? "AE/AF LOCKED" : "AE/AF AUTO", 
-                      style: TextStyle(color: _isLocked ? Colors.yellow : Colors.white70, fontSize: 10, fontWeight: FontWeight.bold)
+              GestureDetector(
+                key: const Key('capture_button'),
+                onTap: _capture,
+                child: Container(
+                  width: 80,
+                  height: 80,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 4),
+                    boxShadow: [
+                      BoxShadow(
+                        color: (isBefore ? Colors.blue : Colors.green)
+                            .withValues(alpha: 0.3),
+                        blurRadius: 20,
+                        spreadRadius: 5,
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isBefore ? Colors.blue : Colors.green,
+                      ),
+                      child: Icon(
+                        isBefore ? Icons.camera_alt : Icons.check_circle,
+                        color: Colors.white,
+                        size: 28,
+                      ),
                     ),
-                  )
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                isBefore ? 'TAP TO CAPTURE BEFORE' : 'TAP TO CAPTURE AFTER',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                  letterSpacing: 1.5,
+                ),
+              ),
             ],
           ),
         ),
@@ -175,238 +589,142 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     );
   }
 
-  Widget _buildBottomControls(ScanSession? session, bool isMoving) {
-    final notifier = ref.read(scanControllerProvider.notifier);
-    
-    // Use a glassmorphism container for the bottom bar
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      child: BackdropFilter(
-        filter: dart_ui.ImageFilter.blur(sigmaX: 15.0, sigmaY: 15.0),
-        child: Container(
-          color: Colors.black.withOpacity(0.4),
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 30),
-          child: _buildControlsContent(notifier, session, isMoving),
+  Widget _buildLoadingOverlay() {
+    return Positioned.fill(
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.7),
+        child: const Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 60,
+                height: 60,
+                child: CircularProgressIndicator(color: Colors.blue, strokeWidth: 3),
+              ),
+              SizedBox(height: 24),
+              Text(
+                'Processing UI Flow...',
+                style: TextStyle(
+                  color: Colors.white,
+                  letterSpacing: 1.5,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
-  
-  Widget _buildControlsContent(ScanController notifier, ScanSession? session, bool isMoving) {
-    // IDLE
-    if (session == null || session.status == ScanStatus.idle) {
-      return Center(
-        child: FloatingActionButton.extended(
-          onPressed: () => notifier.startNewSession(),
-          label: const Text("Start New Session"),
-          icon: const Icon(Icons.add_a_photo),
-          backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-        ),
-      );
-    }
 
-    // SCANNING (Before/After)
-    if (session.status == ScanStatus.scanningBefore || session.status == ScanStatus.scanningAfter) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-           // 1. Lock Controls (Left)
-           IconButton(
-             icon: Icon(_isLocked ? Icons.lock : Icons.lock_open, color: Colors.white),
-             onPressed: () async {
-               if (_nativeController == null) return;
-               
-               setState(() {
-                 _isLocked = !_isLocked;
-               });
-               
-               if (_isLocked) {
-                 await _nativeController!.lockExposure();
-                 await _nativeController!.lockFocus();
-               } else {
-                 await _nativeController!.unlockExposure();
-                 await _nativeController!.unlockFocus();
-               }
-             },
-           ),
-           
-           // 2. CAPTURE (Center)
-           GestureDetector(
-             onTap: () => _onCapturePressed(isMoving),
-             child: Container(
-               width: 72, 
-               height: 72,
-               decoration: BoxDecoration(
-                 shape: BoxShape.circle,
-                 border: Border.all(color: Colors.white, width: 4),
-                 color: isMoving ? Colors.grey.withOpacity(0.5) : Colors.white.withOpacity(0.2),
-               ),
-               child: Center(
-                 child: Container(
-                   width: 50, height: 50,
-                   decoration: BoxDecoration(
-                     shape: BoxShape.circle,
-                     color: isMoving ? Colors.grey : Colors.white,
-                   ),
-                   child: isMoving ? const Icon(Icons.do_not_touch, color: Colors.black) : null,
-                 ),
-               ),
-             ),
-           ),
-           
-           // 3. DONE / Thumbnail (Right)
-           // We could show thumbnail here, and DONE button next to it?
-           // For simplicity in this layout, let's keep DONE button but style it better.
-           Container(
-             decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.green),
-             child: IconButton(
-               icon: const Icon(Icons.check, color: Colors.white),
-               onPressed: () {
-                 if (session.status == ScanStatus.scanningBefore) {
-                   notifier.finishBeforeScan();
-                 } else {
-                   notifier.finishAfterScan();
-                 }
-               },
-             ),
-           ),
-        ],
+  Widget _buildResultOverlay() {
+    final grid = _scanData.dirtyGrid;
+    final raw = _scanData.dirtyVolumeCm3 ?? 0.0;
+    final volumeToShow = (grid == null || grid.coverage < 0.10) ? 0.0 : raw;
+    if (kDebugMode && (grid == null || grid.coverage < 0.10)) {
+      debugPrint(
+        '[VOL-GATE] coverage too low (coverage=${grid?.coverage}), forcing 0',
       );
     }
-
-    // REVIEW (Before)
-    if (session.status == ScanStatus.reviewBefore) {
-      return Center(
-        child: FloatingActionButton.extended(
-          onPressed: () => notifier.confirmBeforeScan(),
-          label: const Text("Start 'After' Scan"),
-          icon: const Icon(Icons.arrow_forward),
-          backgroundColor: Colors.orange,
-        ),
-      );
-    }
-    
-    // REVIEW (After)
-    if (session.status == ScanStatus.reviewAfter) {
-      return Center(
-        child: FloatingActionButton.extended(
-          onPressed: () {
-             notifier.completeSession(); 
-             ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Session Upload Queued")));
-          },
-          label: const Text("Finish Session"),
-          icon: const Icon(Icons.upload),
-          backgroundColor: Colors.blue,
-        ),
-      );
-    }
-    
-    // COMPLETED (Handled by Overlay, but empty placeholder here)
-    if (session.status == ScanStatus.completed) {
-       return const SizedBox(height: 50); // Spacer
-    }
-
-    return const SizedBox.shrink();
-  }
-  
-  Widget _buildUploadOverlay(ScanSession session) {
-    // Only show if we are in the upload process
-    if (session.uploadStatus == UploadStatus.completed) {
-        // Success State
-        return Positioned.fill(
-          child: Container(
-            color: Colors.black.withOpacity(0.85),
+    return Positioned.fill(
+      child: BackdropFilter(
+        filter: dart_ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Container(
+          color: Colors.black.withValues(alpha: 0.85),
+          child: SafeArea(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.check_circle_outline, color: Colors.green, size: 80),
-                const SizedBox(height: 20),
-                const Text("Upload Complete!", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 10),
-                const Text("Local data cleaned up.", style: TextStyle(color: Colors.grey, fontSize: 16)),
-                const SizedBox(height: 40),
-                
-                // Start New Session Button
-                FilledButton.icon(
-                  onPressed: () {
-                    ref.read(scanControllerProvider.notifier).startNewSession();
-                  },
-                  icon: const Icon(Icons.refresh),
-                  label: const Text("Start New Session"),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 30, vertical: 15),
-                    textStyle: const TextStyle(fontSize: 16),
-                    backgroundColor: Colors.white,
-                    foregroundColor: Colors.black,
+                Container(
+                  width: 90,
+                  height: 90,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.green.withValues(alpha: 0.15),
+                    border: Border.all(color: Colors.green, width: 3),
                   ),
-                )
-              ],
-            ),
-          ),
-        );
-    } else if (session.uploadStatus == UploadStatus.failed) {
-        // Failed State
-        return Positioned.fill(
-          child: Container(
-            color: Colors.black.withOpacity(0.85),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.error_outline, color: Colors.red, size: 80),
-                const SizedBox(height: 20),
-                const Text("Upload Failed", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                const SizedBox(height: 40),
-                FilledButton.icon(
-                  onPressed: () {
-                    ref.read(scanControllerProvider.notifier).uploadSession();
-                  },
-                  icon: const Icon(Icons.refresh),
-                  label: const Text("Retry Upload"),
-                  style: FilledButton.styleFrom(backgroundColor: Colors.red),
-                )
-              ],
-            ),
-          ),
-        );
-    } else {
-        // Processing State (Compressing/Uploading)
-        final isCompressing = session.uploadStatus == UploadStatus.compressing;
-        final progress = session.uploadProgress;
-        
-        return Positioned.fill(
-          child: Container(
-            color: Colors.black.withOpacity(0.7),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: 100, height: 100,
-                  child: CircularProgressIndicator(
-                    value: isCompressing ? null : progress,
-                    strokeWidth: 8,
-                    backgroundColor: Colors.white24,
-                    valueColor: const AlwaysStoppedAnimation<Color>(Colors.blue),
-                  ),
+                  child: const Icon(Icons.check, color: Colors.green, size: 50),
                 ),
                 const SizedBox(height: 30),
-                Text(
-                  isCompressing ? "Compressing Data..." : "Uploading... ${(progress * 100).toInt()}%",
-                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w500),
+                const Text(
+                  'SCAN COMPLETE',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2,
+                  ),
                 ),
-                if (!isCompressing)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 10),
-                    child: Text(
-                      "Please wait, do not close the app.",
-                      style: TextStyle(color: Colors.white.withOpacity(0.7), fontSize: 14),
+                const SizedBox(height: 40),
+                Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 40),
+                  padding: const EdgeInsets.all(30),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Colors.white.withValues(alpha: 0.08),
+                        Colors.white.withValues(alpha: 0.02),
+                      ],
+                    ),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'REMOVED VOLUME',
+                        style: TextStyle(
+                          color: Colors.white54,
+                          fontSize: 11,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        volumeToShow.toStringAsFixed(1),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 48,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const Text(
+                        'cm3',
+                        style: TextStyle(color: Colors.white54, fontSize: 18),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 50),
+                ElevatedButton.icon(
+                  onPressed: _reset,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('NEW SCAN'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 40,
+                      vertical: 16,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(30),
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1,
                     ),
                   ),
+                ),
               ],
             ),
           ),
-        );
-    }
+        ),
+      ),
+    );
   }
 }

@@ -1,0 +1,4 @@
+enum ScanPhase {
+  beforeDirty,
+  afterClean,
+}
